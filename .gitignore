@@ -1,3 +1,6 @@
+# Personal game save data
+save_achievements.json
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
@@ -219,3 +222,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# 遊戲存檔（scenes/savegame.py）
+save.json
+progress.json
+save.tmp
+progress.tmp

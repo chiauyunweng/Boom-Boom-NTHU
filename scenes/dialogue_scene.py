@@ -17,7 +17,8 @@ from pathlib import Path
 
 import pygame
 
-from scenes import music, sfx, volume
+import achievements
+from scenes import home, music, progress, sfx, volume
 
 # ---------------- 路徑 ----------------
 BASE_DIR = Path(__file__).resolve().parent.parent   # your_game_project/
@@ -201,6 +202,9 @@ def _present(screen, canvas):
     if (win_w, win_h) == (SCREEN_W, SCREEN_H):
         screen.blit(canvas, (0, 0))
         volume.draw_overlay(screen, 1, (0, 0))    # 左上角音量鈕（畫在視窗上，不弄髒 canvas）
+        progress.draw_overlay(screen, 1, (0, 0))  # 音量鈕右邊的劇情進度
+        home.draw_overlay(screen, 1, (0, 0))      # 再右邊的回到標題（標題畫面不顯示）
+        achievements.draw_overlay(screen, 1, (0, 0))  # 右側滑入成就通知
         return
     scale = min(win_w / SCREEN_W, win_h / SCREEN_H)
     scaled_w = max(1, int(SCREEN_W * scale))
@@ -211,6 +215,9 @@ def _present(screen, canvas):
     screen.fill((0, 0, 0))
     screen.blit(scaled, (offset_x, offset_y))
     volume.draw_overlay(screen, scale, (offset_x, offset_y))
+    progress.draw_overlay(screen, scale, (offset_x, offset_y))
+    home.draw_overlay(screen, scale, (offset_x, offset_y))
+    achievements.draw_overlay(screen, scale, (offset_x, offset_y))
 
 
 _last_virtual_surface = None
@@ -281,11 +288,20 @@ def toggle_fullscreen():
 
 
 def handle_window_event(event):
-    """處理視窗縮放、F11 / Alt+Enter 全螢幕切換與左上角音量鈕；若已處理由此回傳 True。"""
+    """處理視窗縮放、F11 / Alt+Enter 全螢幕切換與左上角音量鈕、劇情進度、回到標題；若已處理由此回傳 True。
+    在劇情進度面板確認跳轉時會丟出 progress.JumpTo（由 main.py 接住）。"""
     global _windowed_size
     if event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION):
-        if volume.handle_event(event, screen_to_virtual(event.pos)):
+        vpos = screen_to_virtual(event.pos)
+        if home.handle_event(event, vpos):
             return True
+        if progress.handle_event(event, vpos):
+            return True
+        if volume.handle_event(event, vpos):
+            return True
+    elif event.type == pygame.KEYDOWN and (home.handle_event(event, None)
+                                           or progress.handle_event(event, None)):
+        return True
     if event.type == pygame.KEYDOWN:
         if event.key == pygame.K_F11 or (
             event.key == pygame.K_RETURN and (event.mod & pygame.KMOD_ALT)

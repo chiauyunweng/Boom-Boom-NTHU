@@ -1,0 +1,39 @@
+{
+  "dialogue_id": "ending_tle",
+  "original_id": "ending_tle",
+  "note": "（草稿）上機考累計失敗 5 次（超時或密碼錯 5 次）時強制觸發的結局三「二退程設」",
+  "bg": "bg_game_find_room",
+  "bgm": "none",
+  "characters": [
+    "short_and_square",
+    "TA"
+  ],
+  "lines": [
+    {
+      "speaker": "",
+      "speaker_id": null,
+      "text": "（第五次 TLE。矮為方已經不想再看到了……）",
+      "sfx": "fail_jingle"
+    },
+    {
+      "speaker": "助教",
+      "speaker_id": "TA",
+      "text": "同學，時間到了，請停止作答。"
+    },
+    {
+      "speaker": "矮為方",
+      "speaker_id": "short_and_square",
+      "text": "等等！再給我一分鐘，這次真的快解出來了！"
+    },
+    {
+      "speaker": "助教",
+      "speaker_id": "TA",
+      "text": "你前面四次也都是這樣說的。"
+    },
+    {
+      "speaker": "矮為方",
+      "speaker_id": "short_and_square",
+      "text": "我千里迢迢從外星球飛來，結果連上機考都過不了……"
+    }
+  ]
+}
