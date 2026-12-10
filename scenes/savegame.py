@@ -1,0 +1,103 @@
+"""章節存檔點：每進入一個新章節就自動存檔，標題畫面可「繼續遊戲」。
+
+兩份檔案（都在專案根目錄，已加入 .gitignore）：
+    save.json      這一輪的進度：{"chapter": "fishing", "inventory": [...], "exam_fails": 0}
+                   成功結局、TLE 結局後刪除；化學館失敗會保留，下次從化學館開頭重來。
+                   exam_fails 是這一輪上機考累計失敗次數（達 5 次進 TLE 結局），中途關掉也會保留。
+    progress.json  永久紀錄：{"completed": ["opening", "exam", ...]}
+                   過完的章節、看過的結局，重新開始也不會消失（給之後的劇情進度面板用）。
+
+用法：
+    from scenes import savegame
+    savegame.save("fishing", inventory)    # 進入釣魚章節前存檔（同時記錄前一章已過完）
+    data = savegame.load()                 # 沒有存檔回傳 None
+    savegame.clear()
+"""
+import json
+import os
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+SAVE_PATH = BASE_DIR / "save.json"
+PROGRESS_PATH = BASE_DIR / "progress.json"
+
+# 章節順序（存檔點）。opening 沒有存檔點：還沒進到上機考就關掉，等於從頭開始
+CHAPTERS = ["opening", "exam", "fishing", "alchemy"]
+CHAPTER_NAMES = {
+    "opening": "開場",
+    "exam": "上機考",
+    "fishing": "釣魚",
+    "alchemy": "化學館",
+    "ending_succeed": "成功結局",
+    "ending_failed": "失敗結局",
+    "ending_tle": "TLE結局",
+}
+ENDING_IDS = ["ending_succeed", "ending_failed", "ending_tle"]
+
+
+def _read(path):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else None
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as e:
+        print(f"[savegame] 讀不到 {path.name}（當作沒有存檔）：{e}")
+        return None
+
+
+def _write(path, data):
+    """先寫暫存檔再取代，寫到一半當機也不會弄壞原本的存檔。"""
+    tmp = path.with_suffix(".tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, path)
+    except OSError as e:
+        print(f"[savegame] 存檔失敗：{e}")
+
+
+# ---------------- 這一輪的存檔 ----------------
+def load():
+    """回傳 {"chapter": 章節id, "inventory": [道具名稱, ...], "exam_fails": 次數}；
+    沒有（或壞掉的）存檔回傳 None。"""
+    data = _read(SAVE_PATH)
+    if not data or data.get("chapter") not in CHAPTERS[1:]:
+        return None
+    inventory = data.get("inventory") or []
+    fails = data.get("exam_fails", 0)
+    return {"chapter": data["chapter"],
+            "inventory": [str(x) for x in inventory if isinstance(x, str)],
+            "exam_fails": fails if isinstance(fails, int) and fails >= 0 else 0}
+
+
+def save(chapter, inventory=None, exam_fails=0):
+    """進入 chapter 前呼叫：存檔，並把它之前的章節記成「已過完」。"""
+    _write(SAVE_PATH, {"chapter": chapter, "inventory": list(inventory or []), "exam_fails": exam_fails})
+    idx = CHAPTERS.index(chapter)
+    mark_completed(*CHAPTERS[:idx])
+
+
+def clear():
+    try:
+        SAVE_PATH.unlink()
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        print(f"[savegame] 刪除存檔失敗：{e}")
+
+
+# ---------------- 永久紀錄 ----------------
+def completed():
+    data = _read(PROGRESS_PATH) or {}
+    return set(data.get("completed") or [])
+
+
+def mark_completed(*ids):
+    done = completed()
+    if set(ids) <= done:
+        return
+    done.update(ids)
+    order = CHAPTERS + ENDING_IDS
+    _write(PROGRESS_PATH, {"completed": sorted(done, key=lambda x: order.index(x) if x in order else 99)})

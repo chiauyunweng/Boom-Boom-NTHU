@@ -31,6 +31,7 @@ FIND_ROOM_SEC = 60            # 階段一：找教室 1 分鐘
 COMPUTER_SEC = 120            # 階段三：密碼解謎 2 分鐘
 SEAT_PENALTY_SEC = 5          # 點錯座位扣的秒數（0 = 不扣）
 MAX_WRONG = 5                 # 密碼最多錯幾次
+TLE_ENDING_FAILS = 5          # 這一輪上機考累計失敗（超時或密碼錯 MAX_WRONG 次）幾次就強制進 TLE 結局
 PASSWORD = "11539"
 
 BG_FIND_ROOM = "bg_game_find_room.png"
@@ -958,15 +959,29 @@ def _wait_retry(bg, label):
         frame.end()
 
 
-def play_exam_chapter():
+def play_exam_chapter(fails=0, on_fail=None):
     """機考整章：找教室（失敗 → 按鈕重來）→ 紙條 → 密碼（失敗 → 按鈕回到拿到紙條處）。
-    回傳獲得的道具 dict。"""
+    fails：這一輪之前已累計的失敗次數（從存檔繼續時帶入）；每失敗一次會呼叫 on_fail(累計次數)。
+    累計失敗達 TLE_ENDING_FAILS 次 → 不再重來，回傳 None（由 main.py 播 TLE 結局）。
+    過關回傳獲得的道具 dict。"""
+    def fail(bg_name, retry_label, bg_override=None):
+        """記一次失敗；達上限回傳 True（進 TLE 結局），否則播失敗對話、等玩家按重來。"""
+        nonlocal fails
+        fails += 1
+        if on_fail:
+            on_fail(fails)
+        if fails >= TLE_ENDING_FAILS:
+            return True
+        play_dialogue("puzzle_fail", bg_override=bg_override)
+        _wait_retry(_load_bg(bg_name), retry_label)
+        return False
+
     while True:
         # ---- 階段一：找教室 ----
         play_dialogue("puzzle_find_room")
         if not run_find_room():
-            play_dialogue("puzzle_fail", bg_override="bg_game_find_room")
-            _wait_retry(_load_bg(BG_FIND_ROOM), "重新找教室")
+            if fail(BG_FIND_ROOM, "重新找教室", bg_override="bg_game_find_room"):
+                return None
             continue
         # ---- 階段三：紙條 + 密碼；失敗只回到拿到紙條處 ----
         while True:
@@ -975,8 +990,8 @@ def play_exam_chapter():
                 play_dialogue("puzzle_succeed")
                 show_item_acquired()
                 return {"name": DOC_NAME, "text": DOC_TEXT}
-            play_dialogue("puzzle_fail")       # 密碼錯 5 次或超時
-            _wait_retry(_load_bg(BG_COMPUTER), "重新解謎")
+            if fail(BG_COMPUTER, "重新解謎"):      # 密碼錯 5 次或超時
+                return None
 
 
 if __name__ == "__main__":

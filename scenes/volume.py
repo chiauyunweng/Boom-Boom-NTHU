@@ -38,6 +38,12 @@ def _apply():
     sfx.set_volume(_levels["sfx"] * SFX_MAX)
 
 
+def close():
+    """收起面板（例如改開劇情進度面板時）。"""
+    global _open, _dragging
+    _open, _dragging = False, None
+
+
 def _track_rect(row):
     y = PANEL_RECT.top + ROW_Y[row]
     return pygame.Rect(PANEL_RECT.left + TRACK_LEFT, y - 6, TRACK_W, 12)

@@ -2,8 +2,8 @@
 
 用法：
     from scenes.title_scene import run_title, run_ending
-    if run_title() == "start": ...          # 回傳 "start" 或 "quit"
-    run_ending(success=True)                # 回傳 "title"（回到標題）或 "quit"
+    choice = run_title()                    # 回傳 "continue"（有存檔才會出現）、"start" 或 "quit"
+    run_ending(True)                        # True / False / "tle"；回傳 "title"（回到標題）或 "quit"
 
 操作：↑↓ / W S 選擇、Enter / Space 確定，也可以直接用滑鼠點按鈕。
 """
@@ -12,7 +12,7 @@ import sys
 
 import pygame
 
-from scenes import music, sfx
+from scenes import music, savegame, sfx
 from scenes.dialogue_scene import (
     ASSET_DIR, FONT_ANTIALIAS, SCREEN_H, SCREEN_W, _make_font, _present,
     get_virtual_screen, handle_window_event, init_display, screen_to_virtual,
@@ -20,11 +20,11 @@ from scenes.dialogue_scene import (
 
 # ---------------- 可調整設定 ----------------
 GAME_TITLE = "BOOM BOOM NTHU"
-GAME_SUBTITLE = "外星人矮為方的清大爆破計畫"
+GAME_SUBTITLE = "打造未來的清華"
 TITLE_BG = "bg_sky_night.png"
 TITLE_BGM = "villain"
 
-# 結局：success=True 是炸掉清大（ending_succeed），False 是被駐警隊帶走（alchemy_failed）
+# 結局：True 是炸掉清大（ending_succeed），False 是被駐警隊帶走（alchemy_failed），"tle" 是上機考 TLE 5 次（ending_tle）
 ENDINGS = {
     True: dict(
         label="結局一",
@@ -36,6 +36,11 @@ ENDINGS = {
         name="明天記得來上課",
         text="炸彈計畫功虧一簣，矮為方被駐警隊帶走。\n毀滅清大之前，得先撐過資工系的期末考。",
         bg="bg_game_find_room.png", bgm="campus", color=(140, 200, 255)),
+    "tle": dict(
+        label="結局三",
+        name="二退程設",
+        text="上機考 TLE 了五次，矮為方只好含淚二退程設。\n清華大學平安無事，毀滅計畫延到下學期重修。",
+        bg="bg_game_find_room.png", bgm="office", color=(200, 160, 255)),
 }
 CREDITS = "感謝遊玩！"
 
@@ -178,7 +183,7 @@ def _menu_loop(draw_scene, labels, rects, on_choose_sfx="success"):
         pygame.display.flip()
 
         if chosen is not None:
-            sfx.play(on_choose_sfx if chosen == 0 else "cancel")
+            sfx.play("cancel" if chosen == len(labels) - 1 else on_choose_sfx)   # 最後一個是離開
             _fade_out(canvas, clock)
             return chosen
 
@@ -202,7 +207,7 @@ def _fade_out(canvas, clock, ms=500):
 
 
 def run_title():
-    """標題畫面。回傳 "start"（開始遊戲）或 "quit"。"""
+    """標題畫面。回傳 "continue"（繼續遊戲，有存檔才會出現）、"start"（開始遊戲）或 "quit"。"""
     music.play(TITLE_BGM)
     bg = _load_bg(TITLE_BG, 90)
     hero = _load_sprite("char", "char_short_and_square_idle.png", 520)
@@ -210,8 +215,14 @@ def run_title():
     title = _text(_make_font(TITLE_SIZE), GAME_TITLE, TITLE_COLOR, SHADOW_COLOR, 8)
     subtitle = _text(_make_font(SUBTITLE_SIZE), GAME_SUBTITLE, SUB_COLOR, (0, 0, 0))
     hint = _make_font(BODY_SIZE).render("↑↓ 選擇　Enter / 點擊 確定", FONT_ANTIALIAS, (170, 170, 170))
-    labels = ["開始遊戲", "離開遊戲"]
-    rects = _button_rects(len(labels), 640)
+    save = savegame.load()
+    choices = (["continue"] if save else []) + ["start", "quit"]
+    labels = [{"continue": "繼續遊戲", "start": "開始遊戲", "quit": "離開遊戲"}[c] for c in choices]
+    rects = _button_rects(len(labels), 600 if save else 640)
+    save_info = None
+    if save:                                        # 「繼續遊戲」右邊標示存檔所在章節
+        name = savegame.CHAPTER_NAMES[save["chapter"]]
+        save_info = _make_font(BODY_SIZE).render(f"存檔：{name}", FONT_ANTIALIAS, SUB_COLOR)
 
     def draw(canvas, t):
         canvas.blit(bg, (0, 0))
@@ -224,13 +235,15 @@ def run_title():
         canvas.blit(title, title.get_rect(midtop=(SCREEN_W // 2, y)))
         canvas.blit(subtitle, subtitle.get_rect(midtop=(SCREEN_W // 2, y + title.get_height() + 30)))
         canvas.blit(hint, hint.get_rect(midbottom=(SCREEN_W // 2, SCREEN_H - 40)))
+        if save_info:
+            canvas.blit(save_info, save_info.get_rect(midleft=(rects[0].right + 28, rects[0].centery)))
 
-    return "start" if _menu_loop(draw, labels, rects) == 0 else "quit"
+    return choices[_menu_loop(draw, labels, rects)]
 
 
 def run_ending(success):
     """結尾畫面：顯示達成的結局。回傳 "title"（回到標題）或 "quit"。"""
-    info = ENDINGS[bool(success)]
+    info = ENDINGS["tle" if success == "tle" else bool(success)]
     music.play(info["bgm"])
     bg = _load_bg(info["bg"], 170)
     big = _make_font(TITLE_SIZE)
@@ -259,7 +272,7 @@ def run_ending(success):
 
 if __name__ == "__main__":
     init_display("Title Test")
-    while run_title() == "start":
+    while run_title() != "quit":
         if run_ending(True) == "quit" or run_ending(False) == "quit":
             break
     pygame.quit()
