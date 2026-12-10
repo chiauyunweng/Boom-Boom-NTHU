@@ -1,5 +1,6 @@
 import sys
 import pygame
+import achievements
 from scenes.dialogue_scene import init_display, play_dialogue
 from scenes.alchemy_scene import play_alchemy_chapter
 from scenes.fishing_scene import ITEMS as FISHING_ITEMS, play_fishing
@@ -56,6 +57,7 @@ def play_tle_ending():
   savegame.mark_completed("ending_tle")
   savegame.clear()
   play_dialogue("dialogues/ending_tle.json")
+  achievements.unlock("ta_no_empathy")                            # 成就「程設一助教沒有同理心」
   return "tle"
 
 
@@ -73,6 +75,7 @@ def play_jump(target):
   if target == "ending_tle":
     progress.set_current(target)
     play_dialogue("dialogues/ending_tle.json")
+    achievements.unlock("ta_no_empathy")
     return "tle"
   if target == "opening":
     savegame.clear()

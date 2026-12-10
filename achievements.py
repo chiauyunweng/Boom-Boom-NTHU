@@ -5,8 +5,7 @@
 
 用法：
     import achievements
-    achievements.record_tle()          # 累計 TLE 次數，達 5 次時自動解鎖「二退程設」
-    achievements.unlock("withdraw_cs") # 直接解鎖指定成就（已解鎖過不會重複觸發）
+    achievements.unlock("alchemy_fire")  # 解鎖指定成就（已解鎖過不會重複觸發）
     achievements.get_all()             # 取得所有成就清單（含 unlocked 狀態）
 """
 from collections import deque
@@ -24,14 +23,19 @@ SAVE_PATH = BASE_DIR / "save_achievements.json"
 SCREEN_W, SCREEN_H = 1920, 1080
 
 # 統一成就定義表（日後新增成就直接在此擴充）
+#   成就列表只顯示名稱與說明，不顯示觸發條件（觸發條件寫在下面註解）
 ACHIEVEMENT_DEFS = [
     {
-        "id": "withdraw_cs",
-        "title": "二退程設",
-        "description": "累計觸發 5 次 TLE，看來這學期只能先二退程設了...",
-        "hint": "在機考關卡中累計觸發 5 次 TLE",
-        "target_stat": "tle_count",
-        "target_value": 5,
+        # 化學館第一次放錯順序、火災警報響起，那段劇情結束時解鎖（alchemy_scene.run_alchemy）
+        "id": "alchemy_fire",
+        "title": "又炎上了？",
+        "description": "化學館火災警鈴大作",
+    },
+    {
+        # 抵達 TLE 結局時解鎖（main.py）
+        "id": "ta_no_empathy",
+        "title": "程設一助教沒有同理心",
+        "description": "在上機關卡出現TLE失敗",
     },
 ]
 
@@ -132,17 +136,6 @@ def unlock(achievement_id):
     return True
 
 
-def record_tle():
-    """記錄一次 TLE，累計達 5 次時自動解鎖「二退程設」。回傳是否於本次解鎖新成就。"""
-    _stats["tle_count"] = int(_stats.get("tle_count", 0)) + 1
-    _save()
-    count = _stats["tle_count"]
-    print(f"[achievements] 累計 TLE 次數：{count}")
-    if count >= 5:
-        return unlock("withdraw_cs")
-    return False
-
-
 # ---------------- 圖示與通知繪製 ----------------
 def draw_trophy_icon(surface, rect, unlocked=True):
     """在指定 rect 內繪製精緻的獎盃（已解鎖）或鎖頭（未解鎖）徽章圖示。"""
@@ -214,12 +207,15 @@ def _build_toast_card(ach):
 
     # 右側文字：「成就解鎖！」 + 成就名稱
     header_font = _get_font(32)
-    title_font = _get_font(48)
     header = header_font.render("成就解鎖！", False, TOAST_HEADER_COLOR)
-    title = title_font.render(ach["title"], False, TOAST_TITLE_COLOR)
     text_x = badge.right + 24
+    max_w = TOAST_W - text_x - 20
+    title_font = _get_font(48)
+    if title_font.size(ach["title"])[0] > max_w:    # 名稱太長放不下 48px 就改用 32px（點陣字用 16 的倍數）
+        title_font = _get_font(32)
+    title = title_font.render(ach["title"], False, TOAST_TITLE_COLOR)
     card.blit(header, (text_x, 22))
-    card.blit(title, (text_x, 66))
+    card.blit(title, (text_x, 66 + (48 - title.get_height()) // 2))
     return card
 
 

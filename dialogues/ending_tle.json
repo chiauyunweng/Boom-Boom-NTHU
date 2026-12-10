@@ -12,7 +12,7 @@
     {
       "speaker": "",
       "speaker_id": null,
-      "text": "（第五次 TLE。螢幕上的紅字，矮為方已經不想再看到了……）",
+      "text": "（第五次 TLE。矮為方已經不想再看到了……）",
       "sfx": "fail_jingle"
     },
     {
@@ -31,20 +31,9 @@
       "text": "你前面四次也都是這樣說的。"
     },
     {
-      "speaker": "助教",
-      "speaker_id": "TA",
-      "text": "……要不要考慮一下，先二退程設？"
-    },
-    {
       "speaker": "矮為方",
       "speaker_id": "short_and_square",
       "text": "我千里迢迢從外星球飛來，結果連上機考都過不了……"
-    },
-    {
-      "speaker": "",
-      "speaker_id": null,
-      "text": "（矮為方默默收拾書包。毀滅清華的計畫，只好等下學期重修了。）",
-      "sfx": "footsteps"
     }
   ]
 }

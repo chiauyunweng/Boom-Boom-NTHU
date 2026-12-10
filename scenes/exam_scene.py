@@ -18,7 +18,6 @@ import sys
 
 import pygame
 
-import achievements
 from scenes import music, sfx
 from scenes.alchemy_scene import _panel
 from scenes.dialogue_scene import (
@@ -32,7 +31,7 @@ FIND_ROOM_SEC = 60            # 階段一：找教室 1 分鐘
 COMPUTER_SEC = 120            # 階段三：密碼解謎 2 分鐘
 SEAT_PENALTY_SEC = 5          # 點錯座位扣的秒數（0 = 不扣）
 MAX_WRONG = 5                 # 密碼最多錯幾次
-TLE_ENDING_FAILS = 5          # 這一輪上機考累計失敗（超時或密碼錯 MAX_WRONG 次）幾次就強制進 TLE 結局
+TLE_ENDING_FAILS = 1          # 這一輪上機考累計失敗（超時或密碼錯 MAX_WRONG 次）幾次就強制進 TLE 結局
 PASSWORD = "11539"
 
 BG_FIND_ROOM = "bg_game_find_room.png"
@@ -209,7 +208,6 @@ def _show_tle(bg):
     clock = pygame.time.Clock()
     surf = _outlined(_make_font(TLE_TEXT_SIZE), "TLE", TEXT_COLOR, TLE_OUTLINE_PX)
     sfx.play("timeout")
-    achievements.record_tle()                 # 累計 TLE 次數，達 5 次即觸發「二退程設」成就通知
     pygame.event.clear()
     clock.tick()
     elapsed = 0

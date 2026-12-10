@@ -303,7 +303,7 @@ def _show_achievements_modal(draw_scene):
 
             # 成就名稱與狀態標籤
             tx = badge.right + 28
-            disp_title = ach["title"] if unlocked else "？？？"
+            disp_title = ach["title"]                   # 名稱一律顯示
             t_col = TITLE_COLOR if unlocked else (150, 155, 170)
             t_surf = title_font.render(disp_title, FONT_ANTIALIAS, t_col)
             card_surf.blit(t_surf, (tx, 22))
@@ -315,17 +315,12 @@ def _show_achievements_modal(draw_scene):
             pygame.draw.rect(card_surf, tag_bg, tag_rect.inflate(24, 10), border_radius=10)
             card_surf.blit(tag_surf, tag_rect)
 
-            # 描述文字（未解鎖時顯示條件提示與目前進度）
+            # 說明文字（不顯示觸發條件；未解鎖時說明以「？？？」代替）
             if unlocked:
                 desc_text = ach["description"]
                 desc_col = (240, 236, 220)
             else:
-                hint_txt = ach.get("hint", "達成隱藏條件即可解鎖")
-                if "target_value" in ach:
-                    cur = min(ach.get("progress", 0), ach["target_value"])
-                    desc_text = f"解鎖條件：{hint_txt}（目前進度：{cur} / {ach['target_value']}）"
-                else:
-                    desc_text = f"解鎖條件：{hint_txt}"
+                desc_text = "？？？"
                 desc_col = (145, 150, 165)
 
             dy = 82
