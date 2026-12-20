@@ -26,7 +26,7 @@ SCREEN_W, SCREEN_H = 1920, 1080
 #   成就列表只顯示名稱與說明，不顯示觸發條件（觸發條件寫在下面註解）
 ACHIEVEMENT_DEFS = [
     {
-        # 化學館第一次放錯順序、火災警報響起，那段劇情結束時解鎖（alchemy_scene.run_alchemy）
+        # 化學館第一次把物品放到錯的剪影、警報響起時解鎖（alchemy_scene.run_alchemy）
         "id": "alchemy_fire",
         "title": "又炎上了？",
         "description": "化學館火災警鈴大作",

@@ -38,8 +38,8 @@ def play_game(start_chapter="opening", inventory_names=None, exam_fails=0):
     inventory_names = [item["name"] for item in inventory]
     play_dialogue("dialogues/fishing_quit.json")
 
-  # 化學館 + 結局：find_clue → device → 拖曳解謎
-  #   成功 → alchemy_succeed → ending_succeed；放錯 → 扣 10 秒（第一次另播 alchemy_wrong_procedure）；時間到 → alchemy_failed
+  # 化學館 + 結局：find_clue → device → 剪影配對 → 華容道（限時 3 分鐘）
+  #   成功 → alchemy_succeed → ending_succeed；時間到 → alchemy_failed
   savegame.save("alchemy", inventory_names)
   progress.set_current("alchemy")
   success = play_alchemy_chapter(inventory_names)

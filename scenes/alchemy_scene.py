@@ -1,22 +1,23 @@
-"""化學館煉金小遊戲：把釣到的物品依正確順序拖進中央的實驗裝置。
+"""化學館關卡：把釣到的物品拖到棋盤上對應的剪影，再玩華容道把「氫化鋁鋰」推出出口。
 
 流程（由 play_alchemy_chapter 串起）：
-    alchemy_find_clue → alchemy_device → 小遊戲
-        成功        → alchemy_succeed → ending_succeed
-        放錯順序    → 倒數 -10 秒，物品全部退回，重來（只有第一次放錯會播 alchemy_wrong_procedure）
-        時間到      → alchemy_failed
+    alchemy_find_clue → alchemy_device（看說明書）→ 小遊戲（全程共用 3 分鐘倒數）
+        第一階段：物品欄 → 拖到剪影上配對（放錯就彈回物品欄，不扣時間）
+        第二階段：全部配對完成後棋盤解鎖，拖曳方塊滑動（規則在 scenes/klotski.py）
+        氫化鋁鋰推出底部出口 → alchemy_succeed → ending_succeed
+        時間到                → alchemy_failed
 
 用法：
     from scenes.alchemy_scene import play_alchemy_chapter, run_alchemy
     play_alchemy_chapter(caught_items)   # caught_items：釣魚關卡得到的物品名稱 list
 """
-import math
 import sys
 
 import pygame
 
 import achievements
 from scenes import music, sfx
+from scenes.klotski import COLS, DIRS, EXIT_COL, ROWS, Board
 from scenes.dialogue_scene import (
     ASSET_DIR, FONT_ANTIALIAS, SCREEN_H, SCREEN_W, _make_font, _present, _wrap,
     get_virtual_screen, get_virtual_snapshot, handle_window_event, init_display,
@@ -24,32 +25,22 @@ from scenes.dialogue_scene import (
 )
 
 # ---------------- 可調整設定 ----------------
-TIME_LIMIT_SEC = 120          # 總時間 2 分鐘
-PENALTY_SEC = 10              # 放錯一次扣 10 秒
-PENALTY_TOAST = "順序好像不對……"   # 放錯時畫面下方的提示（後面自動加「（-10 秒）」）
-PENALTY_TOAST_MS = 1800
+TIME_LIMIT_SEC = 180          # 總時間 3 分鐘（配對 + 華容道）
 TIMER_LABEL = "煉製炸彈"           # 計時器下方的小字
 
-# 正確放入順序（漁父的包包用不到）
-CORRECT_ORDER = [
-    "高姐姐的腳踏車",
-    "氫化鋁鋰",
-    "學生腐爛的夢想",
-    "DYY的銅板",
-]
-
-# 說明書內容（放入順序的謎題）
+# 說明書內容
 MANUAL_TITLE = "實驗裝置使用說明書"
 MANUAL_TEXT = (
-    "本裝置須投入四種材料，順序錯誤將觸發警報。\n"
-    "以下注意事項的排列與投入順序無關：\n"
+    "一、填裝材料\n"
+    "將物品拖曳到裝置上形狀相符的剪影中。\n"
+    "同一種材料可能需要填裝好幾格。\n"
     "\n"
-    "・遇水會劇烈反應的白色粉末，必須緊跟在兩個輪子之後。\n"
-    "・印著人臉的金屬，不可與白色粉末相鄰。\n"
-    "・期末過後散發酸臭味的東西，不能打頭陣。\n"
-    "・能載人的，永遠比錢先到。\n"
+    "二、取出核心\n"
+    "全部填裝完成後，裝置會解除鎖定。\n"
+    "拖曳方塊滑向空格，替「氫化鋁鋰」清出一條路，\n"
+    "再把它從底部中央的出口推出去。\n"
     "\n"
-    "※ 五樣東西中有一樣是多餘的——它的主人此刻還在湖邊。"
+    "※ 裝置啟動後限時三分鐘，逾時將通報駐警隊。"
 )
 MANUAL_RECT = pygame.Rect(0, 0, 1100, 720)
 MANUAL_RECT.center = (SCREEN_W // 2, SCREEN_H // 2)
@@ -66,32 +57,51 @@ ITEM_IMAGES = {
 }
 ALL_ITEMS = list(ITEM_IMAGES)
 
+# 棋盤方塊（klotski.LAYOUT 的字母）→ 物品；同一種物品可以對應好幾塊
+BLOCK_ITEMS = {
+    "T": "氫化鋁鋰",                                        # 2x2 目標
+    "h": "高姐姐的腳踏車",                                  # 橫長
+    "a": "學生腐爛的夢想", "d": "學生腐爛的夢想",           # 直長
+    "b": "漁父的包包", "c": "漁父的包包",
+    "w": "DYY的銅板", "x": "DYY的銅板", "y": "DYY的銅板", "z": "DYY的銅板",   # 1x1
+}
+
 BG_NAME = "bg_dlg_go_alchemy.png"
 
 SLOT_SIZE = 150               # 上方物品欄每格大小
 SLOT_GAP = 30
 SLOT_TOP = 40
 ICON_PAD = 14                 # 圖示與格子邊緣的距離
-DRAG_SIZE = 200               # 拖曳中的物品顯示大小
-PLACED_SIZE = 90              # 裝置內已放入物品的小圖示
+DRAG_SIZE = 150               # 拖曳中的物品顯示大小
 
-POT_IMAGE = "obj_poison_pot.png"   # 實驗裝置＝毒藥鍋（assets/obj 或 assets/ui）
-POT_SIZE = 384                     # 64 格像素畫的整數倍（6 倍），縮放才不會糊
+CELL = 144                    # 棋盤每格大小
+FRAME_W = 20                  # 木框粗細
+BOARD_RECT = pygame.Rect(0, 244, COLS * CELL, ROWS * CELL)
+BOARD_RECT.centerx = SCREEN_W // 2
+EXIT_RECT = pygame.Rect(BOARD_RECT.left + EXIT_COL * CELL, BOARD_RECT.bottom, 2 * CELL, FRAME_W)
+BLOCK_GAP = 4                 # 方塊四周的縫隙
+BLOCK_PAD = 12                # 圖示與方塊邊緣的距離
+CLICK_SLOP = 10               # 按下到放開移動不到這個距離就算「點擊」
+UNLOCK_TOAST = "填裝完成，裝置已解鎖！"
+UNLOCK_TOAST_MS = 2200
+SUCCESS_MS = 1500             # 推出出口後停留多久
 
-DEVICE_RECT = pygame.Rect(0, 0, 560, 460)
-DEVICE_RECT.center = (SCREEN_W // 2, 600)
-
-MANUAL_ICON_RECT = pygame.Rect(0, 0, 150, 190)    # 裝置右側可點擊的說明書
-MANUAL_ICON_RECT.midleft = (DEVICE_RECT.right + 70, DEVICE_RECT.centery - 20)
+MANUAL_ICON_RECT = pygame.Rect(0, 0, 150, 190)    # 棋盤右側可點擊的說明書
+MANUAL_ICON_RECT.midleft = (BOARD_RECT.right + 130, BOARD_RECT.centery)
 
 TEXT_COLOR = (255, 255, 255)
 HINT_COLOR = (220, 220, 220)
 WARN_COLOR = (255, 90, 90)
 SLOT_COLOR = (20, 20, 40, 170)
 SLOT_BORDER = (180, 180, 255)
-DEVICE_COLOR = (30, 40, 70, 200)
-DEVICE_BORDER = (120, 200, 255)
-DEVICE_HOVER = (255, 230, 150)
+ACCENT = (255, 230, 150)
+SILHOUETTE_COLOR = (22, 20, 32, 255)
+FRAME_COLOR = (112, 70, 38)
+FRAME_EDGE = (62, 36, 18)
+BOARD_COLOR = (38, 26, 20)
+LOCKED_FILL, LOCKED_EDGE = (118, 112, 116), (74, 68, 76)        # 還沒配對（剪影）
+BLOCK_FILL, BLOCK_EDGE = (240, 224, 186), (150, 108, 62)        # 已配對
+TARGET_FILL, TARGET_EDGE = (255, 214, 120), (196, 120, 30)      # 氫化鋁鋰
 # --------------------------------------------
 
 
@@ -100,31 +110,30 @@ def _quit():
     sys.exit()
 
 
-def _load_icon(name, size):
-    """載入物品圖、裁掉透明邊，等比縮放到 size x size 以內。"""
+def _load_item(name):
+    """載入物品原圖並裁掉透明邊。"""
     path = ASSET_DIR / "obj" / ITEM_IMAGES[name]
     try:
         img = pygame.image.load(str(path)).convert_alpha()
     except (FileNotFoundError, pygame.error):
         print(f"[alchemy_scene] 找不到素材：{path}")
-        img = pygame.Surface((size, size), pygame.SRCALPHA)
+        img = pygame.Surface((64, 64), pygame.SRCALPHA)
         img.fill((200, 80, 200))
         return img
-    img = img.subsurface(img.get_bounding_rect(min_alpha=1)).copy()
-    scale = min(size / img.get_width(), size / img.get_height())
+    return img.subsurface(img.get_bounding_rect(min_alpha=1)).copy()
+
+
+def _fit(img, w, h):
+    """等比縮放到 w x h 以內。"""
+    scale = min(w / img.get_width(), h / img.get_height())
     return pygame.transform.smoothscale(
         img, (max(1, int(img.get_width() * scale)), max(1, int(img.get_height() * scale))))
 
 
-def _load_pot():
-    """載入毒藥鍋像素圖（最近鄰縮放，保持像素風）；找不到就回傳 None，改畫原本的方框。"""
-    for folder in ("obj", "ui"):
-        path = ASSET_DIR / folder / POT_IMAGE
-        if path.exists():
-            img = pygame.image.load(str(path)).convert_alpha()
-            return pygame.transform.scale(img, (POT_SIZE, POT_SIZE))
-    print(f"[alchemy_scene] 找不到毒藥鍋圖：{ASSET_DIR / 'obj' / POT_IMAGE}（改用方框裝置）")
-    return None
+def _silhouette(icon):
+    """把圖示變成單色剪影（半透明的地方也算在內）。"""
+    return pygame.mask.from_surface(icon, 40).to_surface(
+        setcolor=SILHOUETTE_COLOR, unsetcolor=(0, 0, 0, 0))
 
 
 def _load_bg():
@@ -137,11 +146,6 @@ def _load_bg():
     shade.fill((0, 0, 0, 150))                   # 背景壓暗，讓物品與裝置更明顯
     bg.blit(shade, (0, 0))
     return bg
-
-
-def _to_logical(pos, clamp=True):
-    """視窗座標 → 1920x1080 虛擬座標（委託給 dialogue_scene.screen_to_virtual）。"""
-    return screen_to_virtual(pos, clamp=clamp)
 
 
 def _panel(target, rect, fill, border, width=4, radius=18):
@@ -170,11 +174,11 @@ def _draw_manual_icon(target, font, hover):
     pygame.draw.polygon(target, PAPER_COLOR, pts)
     pygame.draw.polygon(target, (200, 185, 150),
                         [(r.right - fold, r.top), (r.right - fold, r.top + fold), (r.right, r.top + fold)])
-    pygame.draw.polygon(target, DEVICE_HOVER if hover else INK_COLOR, pts, 5 if hover else 3)
+    pygame.draw.polygon(target, ACCENT if hover else INK_COLOR, pts, 5 if hover else 3)
     for k in range(5):
         y = r.top + 60 + k * 24
         pygame.draw.line(target, (150, 130, 100), (r.left + 20, y), (r.right - 20 - (k % 2) * 30, y), 3)
-    label = font.render("說明書", FONT_ANTIALIAS, DEVICE_HOVER if hover else TEXT_COLOR)
+    label = font.render("說明書", FONT_ANTIALIAS, ACCENT if hover else TEXT_COLOR)
     target.blit(label, label.get_rect(midtop=(r.centerx, r.bottom + 12)))
 
 
@@ -236,13 +240,107 @@ def show_manual():
         pygame.display.flip()
 
 
+class _Tile:
+    """棋盤上一塊方塊的畫面狀態（格子位置在 board.blocks 裡）。"""
+
+    def __init__(self, block, img):
+        self.item = BLOCK_ITEMS[block.key]
+        self.filled = False
+        size = (block.w * CELL - 2 * BLOCK_GAP, block.h * CELL - 2 * BLOCK_GAP)
+        icon = _fit(img, size[0] - 2 * BLOCK_PAD, size[1] - 2 * BLOCK_PAD)
+        colors = (TARGET_FILL, TARGET_EDGE) if block.w == block.h == 2 else (BLOCK_FILL, BLOCK_EDGE)
+        self.locked_surf = self._render(size, _silhouette(icon), LOCKED_FILL, LOCKED_EDGE)
+        self.filled_surf = self._render(size, icon, *colors)
+        self.pos = [float(v) for v in _cell_pos(block)]      # 目前畫在哪裡（左上角，會平滑追上目標）
+
+    @staticmethod
+    def _render(size, icon, fill, edge):
+        surf = pygame.Surface(size, pygame.SRCALPHA)
+        pygame.draw.rect(surf, fill, surf.get_rect(), border_radius=14)
+        pygame.draw.rect(surf, edge, surf.get_rect(), 5, border_radius=14)
+        surf.blit(icon, icon.get_rect(center=surf.get_rect().center))
+        return surf
+
+    def follow(self, target, dt):
+        k = min(1.0, dt / 45)
+        self.pos[0] += (target[0] - self.pos[0]) * k
+        self.pos[1] += (target[1] - self.pos[1]) * k
+
+    def draw(self, surface):
+        surface.blit(self.filled_surf if self.filled else self.locked_surf,
+                     (round(self.pos[0]) + BLOCK_GAP, round(self.pos[1]) + BLOCK_GAP))
+
+
+def _cell_pos(block):
+    return BOARD_RECT.left + block.col * CELL, BOARD_RECT.top + block.row * CELL
+
+
+def _block_rect(block):
+    return pygame.Rect(*_cell_pos(block), block.w * CELL, block.h * CELL)
+
+
+def _block_at(board, pos):
+    """滑鼠（虛擬座標）底下是第幾塊；沒有就回傳 None。"""
+    for i, b in enumerate(board.blocks):
+        if _block_rect(b).collidepoint(pos):
+            return i
+    return None
+
+
+def _drag_block(board, i, want):
+    """讓第 i 塊盡量靠近 want（左上角虛擬座標）：超過半格就合法地移動一格，一次只走一格。
+    回傳 (走了幾格, 要畫在哪裡)。"""
+    b = board.blocks[i]
+    moved = 0
+    while True:
+        cx, cy = _cell_pos(b)
+        dx, dy = want[0] - cx, want[1] - cy
+        options = [(abs(dx), (1 if dx > 0 else -1, 0)), (abs(dy), (0, 1 if dy > 0 else -1))]
+        options.sort(key=lambda o: -o[0])                 # 先試拖得比較遠的方向
+        for dist, d in options:
+            if dist > CELL / 2 and board.move(i, d):      # 用 >：剛好半格時才不會來回跳個不停
+                moved += 1
+                break
+        else:
+            for dist, d in options:                       # 不到半格：只能往走得通的方向露出一點
+                if board.can_move(i, d):
+                    part = min(dist, CELL / 2)
+                    return moved, (cx + d[0] * part, cy + d[1] * part)
+            return moved, (cx, cy)
+        if board.escaped:
+            return moved, _cell_pos(b)
+
+
+def _click_block(board, i, pos):
+    """點一下方塊：往可以走的方向滑一格；有多個方向時，走離點擊位置最近的那一側。"""
+    r = _block_rect(board.blocks[i])
+    edge = {(0, 1): r.bottom - pos[1], (0, -1): pos[1] - r.top,
+            (-1, 0): pos[0] - r.left, (1, 0): r.right - pos[0]}
+    dirs = [d for d in DIRS if board.can_move(i, d)]
+    return bool(dirs) and board.move(i, min(dirs, key=edge.get))
+
+
+def _draw_board(target, highlight_exit):
+    """木框棋盤；底部中央留出口。"""
+    outer = BOARD_RECT.inflate(2 * FRAME_W, 2 * FRAME_W)
+    pygame.draw.rect(target, FRAME_COLOR, outer, border_radius=12)
+    pygame.draw.rect(target, FRAME_EDGE, outer, 4, border_radius=12)
+    pygame.draw.rect(target, BOARD_COLOR, BOARD_RECT)
+    pygame.draw.rect(target, BOARD_COLOR, EXIT_RECT)
+    for x in (EXIT_RECT.left - 4, EXIT_RECT.right):
+        pygame.draw.rect(target, FRAME_EDGE, (x, EXIT_RECT.top, 4, FRAME_W))
+    color = ACCENT if highlight_exit else (150, 125, 95)
+    y = EXIT_RECT.bottom + 8
+    for k in (-1, 0, 1):                                      # 出口箭頭
+        x = EXIT_RECT.centerx + k * 60
+        pygame.draw.polygon(target, color, [(x - 16, y), (x + 16, y), (x, y + 16)])
+
+
 def run_alchemy(items=None):
-    """執行小遊戲。成功回傳 True；時間到回傳 False。
-    放錯順序時會自動播放 alchemy_wrong_procedure 並扣時間。"""
-    items = [i for i in (items or ALL_ITEMS) if i in ITEM_IMAGES]
-    missing = [i for i in CORRECT_ORDER if i not in items]
-    if missing:
-        print(f"[alchemy_scene] 注意：缺少正確順序所需的物品 {missing}，此關不可能成功")
+    """執行小遊戲（配對 → 華容道）。氫化鋁鋰推出出口回傳 True；時間到回傳 False。"""
+    missing = [n for n in ALL_ITEMS if items and n not in items]
+    if missing:                       # 缺物品會無法配對而卡關，所以一律補齊
+        print(f"[alchemy_scene] 注意：物品欄缺少 {missing}，已自動補上")
 
     canvas = get_virtual_screen()
     clock = pygame.time.Clock()
@@ -250,62 +348,81 @@ def run_alchemy(items=None):
     bg = _load_bg()
     font = _make_font(32)
     big_font = _make_font(48)
-    icons = {n: _load_icon(n, SLOT_SIZE - 2 * ICON_PAD) for n in items}
-    drag_icons = {n: _load_icon(n, DRAG_SIZE) for n in items}
-    placed_icons = {n: _load_icon(n, PLACED_SIZE) for n in items}
-    pot = _load_pot()
+    images = {n: _load_item(n) for n in ALL_ITEMS}
+    icons = {n: _fit(img, SLOT_SIZE - 2 * ICON_PAD, SLOT_SIZE - 2 * ICON_PAD) for n, img in images.items()}
+    drag_icons = {n: _fit(img, DRAG_SIZE, DRAG_SIZE) for n, img in images.items()}
+
+    board = Board()
+    tiles = [_Tile(b, images[BLOCK_ITEMS[b.key]]) for b in board.blocks]
 
     # 上方物品欄：置中排成一排
-    row_w = len(items) * SLOT_SIZE + (len(items) - 1) * SLOT_GAP
+    row_w = len(ALL_ITEMS) * SLOT_SIZE + (len(ALL_ITEMS) - 1) * SLOT_GAP
     left = (SCREEN_W - row_w) // 2
     slots = {n: pygame.Rect(left + k * (SLOT_SIZE + SLOT_GAP), SLOT_TOP, SLOT_SIZE, SLOT_SIZE)
-             for k, n in enumerate(items)}
+             for k, n in enumerate(ALL_ITEMS)}
+
+    def left_count(name):
+        """物品欄裡這種物品還剩幾個（拖在手上的不算）。"""
+        return sum(t.item == name and not t.filled for t in tiles) - (dragging == name)
 
     remaining_ms = TIME_LIMIT_SEC * 1000
-    placed = []                 # 已放入裝置的物品（依放入順序）
-    dragging = None             # 正在拖曳的物品名稱
+    unlocked = False            # False：第一階段（配對）；True：第二階段（華容道）
+    dragging = None             # 第一階段：正在拖曳的物品名稱
     drag_offset = (0, 0)
+    returning = None            # 放錯後彈回物品欄的動畫：[物品名稱, x, y]
+    sliding = None              # 第二階段：正在拖曳第幾塊
+    grab = press_pos = (0, 0)   # 抓在方塊的哪裡、按下時的位置
+    slide_moved = False         # 這次按住期間有沒有拖動過（沒有就算點擊）
+    slide_pos = None            # 拖曳中的方塊要畫在哪裡
     mouse = (0, 0)
-    penalty_flash_ms = 0        # 顯示「-10 秒」的剩餘時間
+    toast_ms = 0
     success_ms = None           # 成功後停留一下再結束
     manual_open = False         # 閱讀說明書時倒數照常進行
-    wrong_count = 0             # 放錯次數
-    fisherman_bag_count = 0     # 「漁父的包包」（漁夫的包包）被放入裝置的次數（關卡重開時歸零）
+    wrong_bag_count = 0         # 「漁父的包包」放錯幾次
     last_tick = None            # 最後 10 秒每秒響一次
 
     music.play("tension")
     pygame.key.stop_text_input()
     pygame.event.clear()
+    clock.tick()                # 載入圖片的時間不算進倒數
 
     while True:
         dt = clock.tick(60)
+        toast_ms = max(0, toast_ms - dt)
         if success_ms is None:
             remaining_ms -= dt
-        penalty_flash_ms = max(0, penalty_flash_ms - dt)
-
-        if remaining_ms <= 0:
-            sfx.stop_fisherman_sound()
-            sfx.play("timeout")
-            return False
-        secs_left = (remaining_ms + 999) // 1000
-        if success_ms is None and secs_left <= 10 and secs_left != last_tick:
-            last_tick = secs_left
-            sfx.play("tick")
-        if success_ms is not None:
+            if remaining_ms <= 0:
+                sfx.stop_fisherman_sound()
+                sfx.play("timeout")
+                return False
+            secs_left = (remaining_ms + 999) // 1000
+            if secs_left <= 10 and secs_left != last_tick:
+                last_tick = secs_left
+                sfx.play("tick")
+        else:
             success_ms -= dt
             if success_ms <= 0:
                 sfx.stop_fisherman_sound()
                 return True
 
-        wrong = False
-        fisherman_voice_played = False
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 _quit()
-            elif handle_window_event(event):
+            # 拖曳途中的移動與放開一定由這裡處理，不讓左上角的按鈕攔走（否則物品會黏在滑鼠上）
+            held = (dragging or sliding is not None) and event.type in (
+                pygame.MOUSEMOTION, pygame.MOUSEBUTTONUP)
+            if not held and handle_window_event(event):
                 continue
-            elif event.type == pygame.MOUSEMOTION:
-                mouse = screen_to_virtual(event.pos, clamp=True)
+            if event.type == pygame.MOUSEMOTION:
+                mouse = screen_to_virtual(event.pos, clamp=True) or mouse
+                if sliding is not None:
+                    if max(abs(mouse[0] - press_pos[0]), abs(mouse[1] - press_pos[1])) > CLICK_SLOP:
+                        slide_moved = True
+                    if slide_moved:
+                        steps, slide_pos = _drag_block(
+                            board, sliding, (mouse[0] - grab[0], mouse[1] - grab[1]))
+                        if steps:
+                            sfx.play("slide")
             elif success_ms is not None:
                 continue
             elif manual_open:
@@ -320,138 +437,134 @@ def run_alchemy(items=None):
                 if MANUAL_ICON_RECT.collidepoint(mouse):
                     manual_open = True
                     sfx.play("paper")
-                    continue
-                for n, r in slots.items():
-                    if n not in placed and r.collidepoint(mouse):
-                        dragging = n
-                        drag_offset = (mouse[0] - r.centerx, mouse[1] - r.centery)
-                        sfx.play("pickup")
-                        break
-            elif event.type == pygame.MOUSEBUTTONUP and event.button == 1 and dragging:
-                mouse = screen_to_virtual(event.pos, clamp=True)
-                if DEVICE_RECT.collidepoint(mouse):
-                    if dragging in ("漁父的包包", "漁夫的包包"):
-                        fisherman_bag_count += 1
-                        if fisherman_bag_count >= 2:
-                            sfx.play_random_fisherman_sound(f"化學館第 {fisherman_bag_count} 次放入「{dragging}」")
-                            fisherman_voice_played = True
-                    step = len(placed)
-                    if step < len(CORRECT_ORDER) and dragging == CORRECT_ORDER[step]:
-                        placed.append(dragging)
-                        if len(placed) == len(CORRECT_ORDER):
-                            sfx.stop_fisherman_sound()
-                            success_ms = 1200
+                elif unlocked:
+                    sliding = _block_at(board, mouse)
+                    if sliding is not None:
+                        x, y = slide_pos = _cell_pos(board.blocks[sliding])
+                        grab, press_pos, slide_moved = (mouse[0] - x, mouse[1] - y), mouse, False
+                else:
+                    for n, r in slots.items():
+                        if r.collidepoint(mouse) and left_count(n) > 0:
+                            dragging = n
+                            drag_offset = (mouse[0] - r.centerx, mouse[1] - r.centery)
+                            sfx.play("pickup")
+                            break
+            elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+                mouse = screen_to_virtual(event.pos, clamp=True) or mouse
+                if dragging:
+                    i = _block_at(board, mouse)
+                    if i is not None and tiles[i].item == dragging and not tiles[i].filled:
+                        tiles[i].filled = True
+                        if all(t.filled for t in tiles):
+                            unlocked = True
+                            toast_ms = UNLOCK_TOAST_MS
                             sfx.play("success")
                         else:
                             sfx.play("drop")
                     else:
-                        wrong = True
-                else:
-                    sfx.play("cancel")
-                dragging = None        # 沒放進裝置就自動回到物品欄
+                        returning = [dragging, mouse[0] - drag_offset[0], mouse[1] - drag_offset[1]]
+                        if i is not None and tiles[i].item != dragging:       # 放到別種物品的剪影上
+                            # 第一次放錯會觸動警報：成就「又炎上了？」
+                            sfx.play("alarm" if achievements.unlock("alchemy_fire") else "buzz")
+                            if dragging == "漁父的包包":
+                                wrong_bag_count += 1
+                                if wrong_bag_count >= 2:
+                                    sfx.play_random_fisherman_sound(
+                                        f"化學館第 {wrong_bag_count} 次放錯「{dragging}」")
+                        else:
+                            sfx.play("cancel")
+                    dragging = None
+                elif sliding is not None:
+                    if not slide_moved and _click_block(board, sliding, mouse):
+                        sfx.play("slide")
+                    sliding = None
 
-        if wrong:
-            # 放錯：扣時間，物品全部退回；只有第一次放錯會播放警報劇情（期間不計時）
-            # 若這次是第 2 次（含）以上放入「漁父的包包」，只播漁夫語音，不播放 alarm 警報聲
-            wrong_count += 1
-            if wrong_count == 1:
-                play_dialogue("alchemy_wrong_procedure")   # 第一句會響警報（JSON 的 "sfx": "alarm"）
-                achievements.unlock("alchemy_fire")        # 成就「又炎上了？」：警報劇情結束時跳出
-                music.play("tension")                      # 劇情把音樂停掉了，回到小遊戲時重新播放
-                clock.tick()           # 丟掉劇情期間累積的時間
-                pygame.key.stop_text_input()
-                pygame.event.clear()
-            elif not fisherman_voice_played:
-                sfx.play("alarm")
-            remaining_ms -= PENALTY_SEC * 1000
-            penalty_flash_ms = PENALTY_TOAST_MS
-            placed.clear()
-            if remaining_ms <= 0:
+            if board.escaped and success_ms is None:
+                success_ms = SUCCESS_MS
+                sliding = None
                 sfx.stop_fisherman_sound()
-                sfx.play("timeout")
-                return False
-            continue
+                sfx.play("success")
+
+        # ---------------- 動畫 ----------------
+        for i, (b, t) in enumerate(zip(board.blocks, tiles)):
+            if board.escaped and BLOCK_ITEMS[b.key] == "氫化鋁鋰":
+                t.pos[1] += 0.9 * dt                          # 推出出口：一路滑出畫面
+            else:
+                t.follow(slide_pos if i == sliding else _cell_pos(b), dt)
+        if returning:
+            sx, sy = slots[returning[0]].center
+            k = min(1.0, dt / 60)
+            returning[1] += (sx - returning[1]) * k
+            returning[2] += (sy - returning[2]) * k
+            if abs(sx - returning[1]) + abs(sy - returning[2]) < 6:
+                returning = None
 
         # ---------------- 繪製 ----------------
         screen = pygame.display.get_surface()
         target = canvas
         target.blit(bg, (0, 0))
 
-        # 物品欄
+        # 物品欄（右下角數字：還剩幾個要放）
         hover_name = None
         for n, r in slots.items():
             _panel(target, r, SLOT_COLOR, SLOT_BORDER, 3, 14)
-            if n in placed or n == dragging:
+            count = left_count(n)
+            if count <= 0:
                 continue
             ic = icons[n]
             target.blit(ic, ic.get_rect(center=r.center))
+            if count > 1:
+                num = font.render(f"x{count}", FONT_ANTIALIAS, TEXT_COLOR)
+                nr = num.get_rect(bottomright=(r.right - 12, r.bottom - 8))
+                _panel(target, nr.inflate(12, 4), (0, 0, 0, 200), SLOT_BORDER, 2, 6)
+                target.blit(num, nr)
             if r.collidepoint(mouse) and not dragging:
                 hover_name = n
-        if hover_name:
-            label = font.render(hover_name, FONT_ANTIALIAS, TEXT_COLOR)
-            r = slots[hover_name]
-            lr = label.get_rect(midtop=(r.centerx, r.bottom + 12))
-            lr.clamp_ip(target.get_rect())
-            _panel(target, lr.inflate(24, 12), (0, 0, 0, 200), SLOT_BORDER, 2, 8)
-            target.blit(label, lr)
 
-        # 實驗裝置
-        over_device = dragging and DEVICE_RECT.collidepoint(mouse)
-        progress = font.render(f"已放入 {len(placed)} / {len(CORRECT_ORDER)}",
-                               FONT_ANTIALIAS, HINT_COLOR)
-        title = big_font.render("實驗裝置", FONT_ANTIALIAS, TEXT_COLOR)
-        gap = 12
-        w = len(placed) * PLACED_SIZE + (len(placed) - 1) * gap
-        if pot is None:                                       # 沒有鍋子圖：原本的方框裝置
-            _panel(target, DEVICE_RECT, DEVICE_COLOR,
-                   DEVICE_HOVER if over_device else DEVICE_BORDER, 6, 28)
-            target.blit(title, title.get_rect(midtop=(DEVICE_RECT.centerx, DEVICE_RECT.top + 30)))
-            target.blit(progress, progress.get_rect(
-                midbottom=(DEVICE_RECT.centerx, DEVICE_RECT.bottom - 30)))
-            icon_y = DEVICE_RECT.centery
-            ok_pos = (DEVICE_RECT.centerx, DEVICE_RECT.centery + 90)
-        else:                                                 # 毒藥鍋：拖到框內放開即放入
-            _panel(target, DEVICE_RECT, (30, 40, 70, 90),
-                   DEVICE_HOVER if over_device else DEVICE_BORDER, 6 if over_device else 2, 28)
-            bob = int(5 * math.sin(pygame.time.get_ticks() / 350))   # 鍋子輕輕上下晃動
-            target.blit(pot, pot.get_rect(center=(DEVICE_RECT.centerx, DEVICE_RECT.centery + bob)))
-            target.blit(title, title.get_rect(midbottom=(DEVICE_RECT.centerx, DEVICE_RECT.top - 10)))
-            target.blit(progress, progress.get_rect(midtop=(DEVICE_RECT.centerx, DEVICE_RECT.bottom + 12)))
-            icon_y = DEVICE_RECT.bottom + 105
-            ok_pos = (DEVICE_RECT.centerx, DEVICE_RECT.top - 70)
-        x = DEVICE_RECT.centerx - w // 2
-        for n in placed:
-            ic = placed_icons[n]
-            target.blit(ic, ic.get_rect(center=(x + PLACED_SIZE // 2, icon_y)))
-            x += PLACED_SIZE + gap
-        if success_ms is not None:
-            ok = big_font.render("成功！", FONT_ANTIALIAS, DEVICE_HOVER)
-            okr = ok.get_rect(center=ok_pos)
-            _panel(target, okr.inflate(40, 16), (0, 0, 0, 190), DEVICE_HOVER, 3, 10)
-            target.blit(ok, okr)
+        # 棋盤與方塊
+        _draw_board(target, unlocked)
+        for t in tiles:
+            t.draw(target)
+        if dragging:
+            i = _block_at(board, mouse)
+            if i is not None and not tiles[i].filled:
+                pygame.draw.rect(target, ACCENT, _block_rect(board.blocks[i]).inflate(-4, -4), 6, 16)
 
         _draw_manual_icon(target, font,
                           not dragging and not manual_open and MANUAL_ICON_RECT.collidepoint(mouse))
-
-        # 倒數計時（右上角，和上機考相同樣式）
         _draw_timer(target, big_font, font, remaining_ms)
 
-        # 操作提示；放錯時改顯示紅框提示（和上機考點錯座位相同樣式）
-        if penalty_flash_ms:
-            pen = big_font.render(f"{PENALTY_TOAST}（-{PENALTY_SEC} 秒）", FONT_ANTIALIAS, WARN_COLOR)
-            pr = pen.get_rect(center=(SCREEN_W // 2, SCREEN_H - 70))
-            _panel(target, pr.inflate(50, 24), (0, 0, 0, 210), WARN_COLOR, 3, 12)
-            target.blit(pen, pr)
+        # 下方提示
+        if success_ms is not None:
+            ok = big_font.render("成功！", FONT_ANTIALIAS, ACCENT)
+            okr = ok.get_rect(midright=(BOARD_RECT.left - 100, BOARD_RECT.centery))
+            _panel(target, okr.inflate(40, 16), (0, 0, 0, 190), ACCENT, 3, 10)
+            target.blit(ok, okr)
         else:
-            hint = font.render("將物品拖曳到實驗裝置中，依照說明書的順序放入（點擊說明書可閱讀）",
-                               FONT_ANTIALIAS, HINT_COLOR)
-            target.blit(hint, hint.get_rect(midbottom=(SCREEN_W // 2, SCREEN_H - 50)))
+            if toast_ms:
+                text, color = UNLOCK_TOAST, ACCENT
+            elif unlocked:
+                text, color = "拖曳或點擊方塊，把氫化鋁鋰推出底部出口", HINT_COLOR
+            else:
+                text, color = "將物品拖曳到形狀相符的剪影上（點擊說明書可閱讀）", HINT_COLOR
+            hint = font.render(text, FONT_ANTIALIAS, color)
+            hr = hint.get_rect(midbottom=(SCREEN_W // 2, SCREEN_H - 20))
+            _panel(target, hr.inflate(32, 10), (0, 0, 0, 150), color, 2, 8)
+            target.blit(hint, hr)
 
-        # 拖曳中的物品畫在最上層
+        if hover_name:
+            label = font.render(hover_name, FONT_ANTIALIAS, TEXT_COLOR)
+            lr = label.get_rect(midtop=(slots[hover_name].centerx, slots[hover_name].bottom + 8))
+            _panel(target, lr.inflate(24, 8), (0, 0, 0, 220), SLOT_BORDER, 2, 8)
+            target.blit(label, lr)
+
+        # 拖曳中／彈回中的物品畫在最上層
+        if returning:
+            ic = drag_icons[returning[0]]
+            target.blit(ic, ic.get_rect(center=(round(returning[1]), round(returning[2]))))
         if dragging:
             ic = drag_icons[dragging]
-            target.blit(ic, ic.get_rect(center=(mouse[0] - drag_offset[0],
-                                                mouse[1] - drag_offset[1])))
+            target.blit(ic, ic.get_rect(center=(mouse[0] - drag_offset[0], mouse[1] - drag_offset[1])))
 
         if manual_open:
             _draw_manual(target, big_font, font)
