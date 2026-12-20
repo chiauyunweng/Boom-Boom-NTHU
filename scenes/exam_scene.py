@@ -1,7 +1,7 @@
 """機考關卡（Computer Exam Chapter）：找教室 → 紙條 → 電腦密碼，接在釣魚關卡之前。
 
 流程（由 play_exam_chapter 串起）：
-    puzzle_find_room → [找教室 60 秒：點門 → 座位表 → 點自己的座位]
+    puzzle_find_room → [找教室 60 秒：點門 → 座位表 → 點符合規則的空位；題組每次隨機產生]
         超時                  → 記一次失敗（見下）
         找到正確座位          → puzzle_find_room_correct（播到「發現紙條」時彈出紙條）
                               → [電腦密碼 120 秒：點資料夾 → 輸入 11539]
@@ -22,6 +22,7 @@ import pygame
 
 from scenes import music, sfx
 from scenes.alchemy_scene import _panel
+from scenes.eight_queens import generate_rooms
 from scenes.dialogue_scene import (
     ASSET_DIR, FONT_ANTIALIAS, SCREEN_H, SCREEN_W, _make_font, _present, _wrap,
     get_virtual_screen, get_virtual_snapshot, handle_window_event, init_display,
@@ -43,13 +44,10 @@ DOOR_SELECT = "obj_select_find_room_door.png"
 FOLDER_IMG = "obj_idle_folder.png"       # 還沒有圖檔時會自動用程式畫的佔位資料夾
 
 # 座位表：ROWS x COLS；Row 1 最靠近黑板；Col 1~8 由左至右，兩兩一組
-ROWS, COLS = 6, 8
+# 已入座的人每次進關隨機產生（scenes/eight_queens.py）
+ROWS, COLS = 8, 8
 DOOR_NAMES = ["教室一", "教室二", "教室三"]    # 門上的標示（依位置由左至右，固定不變）
-CLASSROOMS = [
-    {"name": "教室一", "taken": {(1, 3), (2, 6), (3, 1), (4, 7), (5, 4)}, "correct": None},
-    {"name": "教室二", "taken": {(1, 6), (2, 4), (3, 7), (4, 5), (5, 3)}, "correct": None},
-    {"name": "教室三", "taken": {(1, 2), (2, 5), (3, 7), (5, 3), (6, 8)}, "correct": (4, 1)},
-]
+WRONG_SEAT_TEXT = "這不是我的座位！請再確認規則"
 
 # 座位規則文件：內容之後在這裡填入（\n 換行）
 RULES_TITLE = "座位規則"
@@ -76,9 +74,9 @@ PANEL = pygame.Rect(0, 0, 1500, 900)
 PANEL.center = (SCREEN_W // 2, SCREEN_H // 2)
 CLOSE_RECT = pygame.Rect(0, 0, 64, 64)
 CLOSE_RECT.topright = (PANEL.right - 24, PANEL.top + 24)
-SEAT_W, SEAT_H = 118, 92
-ROW_PITCH = 104
-IN_GAP, AISLE = 6, 84
+SEAT_W, SEAT_H = 96, 66       # 座位區外框固定約 1136 x 612
+ROW_PITCH = 78
+IN_GAP, AISLE = 14, 104
 GRID_W = COLS * SEAT_W + (COLS // 2) * IN_GAP + (COLS // 2 - 1) * AISLE
 GRID_LEFT = PANEL.centerx - GRID_W // 2 + 30
 GRID_TOP = PANEL.top + 215
@@ -235,52 +233,59 @@ def _seat_rect(row, col):
     return pygame.Rect(x, y, SEAT_W, SEAT_H)
 
 
-def _draw_empty_seat(target, r, hover):
-    desk = pygame.Rect(r.x, r.y, r.w, 58)
-    if hover:
-        glow = pygame.Surface((r.w + 24, r.h + 24), pygame.SRCALPHA)
-        pygame.draw.rect(glow, (255, 230, 120, 110), glow.get_rect(), border_radius=16)
-        target.blit(glow, (r.x - 12, r.y - 12))
-    pygame.draw.rect(target, (196, 154, 98) if not hover else (230, 190, 120), desk, border_radius=8)
-    pygame.draw.rect(target, (110, 78, 40), desk, 3, border_radius=8)
-    mon = pygame.Rect(0, 0, 54, 34)
-    mon.midtop = (r.centerx, r.y + 6)
-    pygame.draw.rect(target, (30, 34, 48), mon, border_radius=4)
-    pygame.draw.rect(target, (90, 170, 240), mon.inflate(-8, -8), border_radius=2)
-    pygame.draw.rect(target, (30, 34, 48), (r.centerx - 8, mon.bottom, 16, 6))
-    pygame.draw.rect(target, (235, 235, 240), (r.centerx - 24, r.y + 46, 48, 8), border_radius=3)  # 鍵盤
-    chair = pygame.Rect(0, 0, 54, 26)
-    chair.midtop = (r.centerx, r.y + 64)
-    pygame.draw.rect(target, (70, 90, 130), chair, border_radius=8)
-    pygame.draw.rect(target, (35, 45, 75), chair, 3, border_radius=8)
-    if hover:
-        pygame.draw.rect(target, GOLD, r.inflate(10, 10), 4, border_radius=12)
+# 座位各狀態的配色：桌面、桌邊、螢幕外框、螢幕、椅子、椅邊
+SEAT_COLORS = {
+    "open": ((196, 154, 98), (110, 78, 40), (30, 34, 48), (90, 170, 240), (70, 90, 130), (35, 45, 75)),
+    "hover": ((230, 190, 120), (110, 78, 40), (30, 34, 48), (90, 170, 240), (70, 90, 130), (35, 45, 75)),
+    "taken": ((96, 82, 70), (55, 45, 38), (20, 22, 30), (50, 60, 80), (60, 62, 72), (60, 62, 72)),
+}
 
 
-def _draw_taken_seat(target, r):
-    desk = pygame.Rect(r.x, r.y, r.w, 58)
-    pygame.draw.rect(target, (96, 82, 70), desk, border_radius=8)
-    pygame.draw.rect(target, (55, 45, 38), desk, 3, border_radius=8)
-    mon = pygame.Rect(0, 0, 54, 34)
-    mon.midtop = (r.centerx, r.y + 6)
-    pygame.draw.rect(target, (20, 22, 30), mon, border_radius=4)
-    pygame.draw.rect(target, (50, 60, 80), mon.inflate(-8, -8), border_radius=2)
-    chair = pygame.Rect(0, 0, 54, 26)
-    chair.midtop = (r.centerx, r.y + 64)
-    pygame.draw.rect(target, (60, 62, 72), chair, border_radius=8)
-    # 像素小人（坐在椅子上，頭在桌後露出）
-    cx, top = r.centerx, r.y + 36
-    pygame.draw.rect(target, (240, 200, 160), (cx - 9, top - 14, 18, 16))            # 頭
-    pygame.draw.rect(target, (50, 40, 40), (cx - 9, top - 16, 18, 6))                # 頭髮
-    pygame.draw.rect(target, (220, 90, 90), (cx - 13, top + 16, 26, 20))             # 身體
-    pygame.draw.rect(target, (240, 200, 160), (cx - 17, top + 20, 5, 12))            # 手
-    pygame.draw.rect(target, (240, 200, 160), (cx + 12, top + 20, 5, 12))
-    pygame.draw.rect(target, (35, 35, 35), r, 2, border_radius=8)
+def _draw_seat(target, r, state):
+    """state：open（空位）/ hover（滑鼠指著的空位）/ taken（已入座）。"""
+    desk_c, desk_e, mon_c, scr_c, chair_c, chair_e = SEAT_COLORS[state]
+    if state == "hover":
+        glow = pygame.Surface((r.w + 20, r.h + 16), pygame.SRCALPHA)
+        pygame.draw.rect(glow, (255, 230, 120, 110), glow.get_rect(), border_radius=14)
+        target.blit(glow, (r.x - 10, r.y - 8))
+    desk = pygame.Rect(r.x, r.y, r.w, 42)
+    pygame.draw.rect(target, desk_c, desk, border_radius=7)
+    pygame.draw.rect(target, desk_e, desk, 3, border_radius=7)
+    mon = pygame.Rect(0, 0, 40, 25)
+    mon.midtop = (r.centerx, r.y + 4)
+    pygame.draw.rect(target, mon_c, mon, border_radius=3)
+    pygame.draw.rect(target, scr_c, mon.inflate(-6, -6), border_radius=2)
+    chair = pygame.Rect(0, 0, 40, 19)
+    chair.midtop = (r.centerx, r.y + 46)
+    pygame.draw.rect(target, chair_c, chair, border_radius=6)
+    pygame.draw.rect(target, chair_e, chair, 2, border_radius=6)
+    if state != "taken":
+        pygame.draw.rect(target, mon_c, (r.centerx - 6, mon.bottom, 12, 4))
+        pygame.draw.rect(target, (235, 235, 240), (r.centerx - 18, r.y + 33, 36, 6), border_radius=2)  # 鍵盤
+    if state == "hover":
+        pygame.draw.rect(target, GOLD, r.inflate(10, 10), 4, border_radius=10)
+    if state == "taken":                          # 像素小人（坐在椅子上，頭在桌後露出）
+        cx, top = r.centerx, r.y + 27
+        skin = (240, 200, 160)
+        pygame.draw.rect(target, skin, (cx - 8, top - 12, 16, 14))                   # 頭
+        pygame.draw.rect(target, (50, 40, 40), (cx - 8, top - 14, 16, 5))            # 頭髮
+        pygame.draw.rect(target, (220, 90, 90), (cx - 12, top + 12, 24, 17))         # 身體
+        pygame.draw.rect(target, skin, (cx - 16, top + 15, 5, 10))                   # 手
+        pygame.draw.rect(target, skin, (cx + 11, top + 15, 5, 10))
+        pygame.draw.rect(target, (35, 35, 35), r, 2, border_radius=7)
+
+
+def _seat_at(room, pos):
+    """滑鼠（虛擬座標）指著哪個空位 (row, col)；不在空位上回傳 None。"""
+    for row in range(1, ROWS + 1):
+        for col in range(1, COLS + 1):
+            if (row, col) not in room["taken"] and _seat_rect(row, col).inflate(10, 10).collidepoint(pos):
+                return row, col
+    return None
 
 
 def _draw_seating(target, fonts, room, label, mouse):
-    """room：被指派到該扇門的教室資料；label：門上的名稱（依門的位置，不隨隨機分配改變）。"""
-    """畫座位表彈窗；回傳滑鼠目前指向的空位 (row, col) 或 None。"""
+    """畫座位表彈窗。room：該扇門的教室題目（eight_queens）；label：門上的名稱（依門的位置，不隨隨機分配改變）。"""
     shade = pygame.Surface((SCREEN_W, SCREEN_H), pygame.SRCALPHA)
     shade.fill((0, 0, 0, 170))
     target.blit(shade, (0, 0))
@@ -304,24 +309,20 @@ def _draw_seating(target, fonts, room, label, mouse):
     bt = fonts["big"].render("黑 板", FONT_ANTIALIAS, (235, 240, 235))
     target.blit(bt, bt.get_rect(center=board.center))
 
-    hover = None
+    hover = _seat_at(room, mouse)
     for row in range(1, ROWS + 1):
         lab = fonts["small"].render(f"第{row}排", FONT_ANTIALIAS, HINT)
-        target.blit(lab, lab.get_rect(midright=(GRID_LEFT - 24, _seat_rect(row, 1).centery - 6)))
+        target.blit(lab, lab.get_rect(midright=(GRID_LEFT - 24, _seat_rect(row, 1).centery)))
         for col in range(1, COLS + 1):
-            r = _seat_rect(row, col)
             if (row, col) in room["taken"]:
-                _draw_taken_seat(target, r)
+                state = "taken"
             else:
-                is_hover = r.inflate(10, 10).collidepoint(mouse)
-                if is_hover:
-                    hover = (row, col)
-                _draw_empty_seat(target, r, is_hover)
+                state = "hover" if (row, col) == hover else "open"
+            _draw_seat(target, _seat_rect(row, col), state)
 
-    legend = fonts["small"].render("亮色桌椅 = 空位（可點擊）　暗色＋小人 = 已入座　請點選你的座位",
+    legend = fonts["small"].render("亮色桌椅 = 空位（可點擊）　暗色＋小人 = 已入座　請點選符合規則的座位",
                                    FONT_ANTIALIAS, HINT)
     target.blit(legend, legend.get_rect(midbottom=(PANEL.centerx, PANEL.bottom - 22)))
-    return hover
 
 
 # ---------------- 階段一：找教室 ----------------
@@ -343,8 +344,7 @@ def run_find_room():
     doors = [pygame.Rect(left + i * (door_w + gap), 250, door_w, DOOR_H) for i in range(3)]
 
     remaining_ms = FIND_ROOM_SEC * 1000
-    rooms = list(CLASSROOMS)              # 每次進入找教室階段都重新隨機指派教室到三扇門（由左至右）
-    random.shuffle(rooms)
+    rooms = generate_rooms()              # 每次進入（含失敗重來）都重新產生三間教室，由左至右對應三扇門
     open_room = None
     rules_open = False
     toast, toast_ms = "", 0
@@ -396,22 +396,16 @@ def run_find_room():
                 elif CLOSE_RECT.collidepoint(mouse):
                     open_room = None
                     sfx.play("cancel")
-                else:
-                    for row in range(1, ROWS + 1):
-                        for col in range(1, COLS + 1):
-                            if (row, col) in rooms[open_room]["taken"]:
-                                continue
-                            if not _seat_rect(row, col).inflate(10, 10).collidepoint(mouse):
-                                continue
-                            if rooms[open_room]["correct"] == (row, col):
-                                sfx.play("success")
-                                return True
-                            sfx.play("buzz")
-                            toast = "這不是我的座位……"
-                            toast_ms = 1800
-                            if SEAT_PENALTY_SEC:
-                                remaining_ms -= SEAT_PENALTY_SEC * 1000
-                                toast += f"（-{SEAT_PENALTY_SEC} 秒）"
+                elif (seat := _seat_at(rooms[open_room], mouse)) is not None:
+                    if seat == rooms[open_room]["correct"]:
+                        sfx.play("success")
+                        return True
+                    sfx.play("buzz")
+                    toast = WRONG_SEAT_TEXT
+                    toast_ms = 1800
+                    if SEAT_PENALTY_SEC:
+                        remaining_ms -= SEAT_PENALTY_SEC * 1000
+                        toast += f"（-{SEAT_PENALTY_SEC} 秒）"
 
         target = frame.begin()
         target.blit(bg, (0, 0))
