@@ -25,7 +25,7 @@ GAME_SUBTITLE = "打造未來的清華"
 TITLE_BG = "bg_sky_night.png"
 TITLE_BGM = "villain"
 
-# 結局：True 是炸掉清大（ending_succeed），False 是被駐警隊帶走（alchemy_failed），"tle" 是上機考 TLE 5 次（ending_tle）
+# 結局：True 是炸掉清大（ending_succeed），False 是被駐警隊帶走（alchemy_failed），"tle" 是上機考失敗進 TLE 結局（ending_tle）
 ENDINGS = {
     True: dict(
         label="結局一",

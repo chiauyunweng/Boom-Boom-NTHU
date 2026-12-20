@@ -21,8 +21,8 @@ def play_game(start_chapter="opening", inventory_names=None, exam_fails=0):
     play_dialogue("dialogues/dialogue_confrontation.json")
 
   # 上機考
-  #   找教室(60s) → 紙條 → 電腦密碼(120s)；失敗會回到找教室，成功獲得「文件」道具
-  #   這一輪累計失敗 5 次（超時或密碼錯 5 次）→ 強制進 TLE 結局「二退程設」
+  #   找教室(60s) → 紙條 → 電腦密碼(120s)；成功獲得「文件」道具
+  #   失敗（超時或密碼錯 5 次）累計達 exam_scene.TLE_ENDING_FAILS 次（目前 1 次）→ 強制進 TLE 結局「二退程設」
   if chapter <= 1:
     savegame.save("exam", exam_fails=exam_fails)
     progress.set_current("exam")

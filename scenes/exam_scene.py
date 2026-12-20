@@ -2,16 +2,18 @@
 
 流程（由 play_exam_chapter 串起）：
     puzzle_find_room → [找教室 60 秒：點門 → 座位表 → 點自己的座位]
-        超時                  → puzzle_fail → 重來
+        超時                  → 記一次失敗（見下）
         找到正確座位          → puzzle_find_room_correct（播到「發現紙條」時彈出紙條）
                               → [電腦密碼 120 秒：點資料夾 → 輸入 11539]
         答對                  → puzzle_succeed → 獲得「文件」道具
         答錯（< 5 次）        → puzzle_wrong（顯示剩餘次數），繼續輸入
-        答錯 5 次 / 超時      → puzzle_fail → 回到找教室階段
+        答錯 5 次 / 超時      → 記一次失敗（見下）
+    失敗累計達 TLE_ENDING_FAILS 次（目前 1 次）→ 回傳 None，由 main.py 播 TLE 結局；
+    未達次數 → puzzle_fail → 按鈕重來（找教室失敗：重新找教室；密碼失敗：回到拿到紙條處）
 
 用法：
     from scenes.exam_scene import play_exam_chapter
-    item = play_exam_chapter()      # 回傳 {"name": "文件", "text": ...}
+    item = play_exam_chapter()      # 回傳 {"name": "文件", "text": ...}；進 TLE 結局時回傳 None
 """
 import random
 import sys
@@ -960,7 +962,7 @@ def _wait_retry(bg, label):
 
 
 def play_exam_chapter(fails=0, on_fail=None):
-    """機考整章：找教室（失敗 → 按鈕重來）→ 紙條 → 密碼（失敗 → 按鈕回到拿到紙條處）。
+    """機考整章：找教室 → 紙條 → 密碼。未達失敗上限時可按鈕重來（密碼失敗回到拿到紙條處）。
     fails：這一輪之前已累計的失敗次數（從存檔繼續時帶入）；每失敗一次會呼叫 on_fail(累計次數)。
     累計失敗達 TLE_ENDING_FAILS 次 → 不再重來，回傳 None（由 main.py 播 TLE 結局）。
     過關回傳獲得的道具 dict。"""
