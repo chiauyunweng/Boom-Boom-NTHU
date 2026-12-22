@@ -455,6 +455,8 @@ def run_alchemy(items=None):
                     i = _block_at(board, mouse)
                     if i is not None and tiles[i].item == dragging and not tiles[i].filled:
                         tiles[i].filled = True
+                        if dragging == "漁父的包包":           # 包包放對：隨機一句漁夫語音（1～4）
+                            sfx.play_random_fisherman_sound(f"化學館放入「{dragging}」")
                         if all(t.filled for t in tiles):
                             unlocked = True
                             toast_ms = UNLOCK_TOAST_MS
