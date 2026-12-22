@@ -55,3 +55,22 @@ def generate_rooms():
              for taken, seat in [random.choice(solvable), *random.sample(dead, 2)]]
     random.shuffle(rooms)
     return rooms
+
+
+def conflict_kind(a, b):
+    """a、b 衝突的類型：'row'（同一排）、'col'（同一直行）、'diag'（對角線）；不衝突回傳 None。"""
+    if a[0] == b[0]:
+        return "row"
+    if a[1] == b[1]:
+        return "col"
+    if abs(a[0] - b[0]) == abs(a[1] - b[1]):
+        return "diag"
+    return None
+
+
+def nearest_conflict(seat, taken):
+    """跟 seat 衝突的已入座者中離它最近的一位，回傳 (座位, 類型)；沒有衝突回傳 None。"""
+    hits = [(t, conflict_kind(seat, t)) for t in taken if conflict_kind(seat, t)]
+    if not hits:
+        return None
+    return min(hits, key=lambda h: (max(abs(h[0][0] - seat[0]), abs(h[0][1] - seat[1])), h[0]))

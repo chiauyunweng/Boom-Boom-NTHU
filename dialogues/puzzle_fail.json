@@ -1,7 +1,7 @@
 {
   "dialogue_id": "puzzle_fail",
   "original_id": "puzzle_fail",
-  "note": "（找教室或解密碼超時、或密碼錯誤達五次、且累計失敗未達 exam_scene.TLE_ENDING_FAILS 次時觸發；目前上限為 1 次，會直接進 TLE 結局，不會播到這段）",
+  "note": "（找教室或 NTHU OJ 超時、且累計失敗未達 exam_scene.TLE_ENDING_FAILS 次時觸發；目前上限為 1 次，會直接進 TLE 結局，不會播到這段）",
   "bg": "bg_game_find_room",
   "bgm": "none",
   "characters": [

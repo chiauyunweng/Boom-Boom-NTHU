@@ -1,7 +1,7 @@
 {
   "dialogue_id": "ending_tle",
   "original_id": "ending_tle",
-  "note": "（草稿）上機考失敗（超時或密碼錯 5 次）累計達 exam_scene.TLE_ENDING_FAILS 次（目前 1 次）時強制觸發的結局三「二退程設」",
+  "note": "（草稿）上機考失敗（找教室或 NTHU OJ 超時）累計達 exam_scene.TLE_ENDING_FAILS 次（目前 1 次）時強制觸發的結局三「二退程設」",
   "bg": "bg_game_find_room",
   "bgm": "none",
   "characters": [

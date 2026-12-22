@@ -1,15 +1,18 @@
-"""機考關卡（Computer Exam Chapter）：找教室 → 紙條 → 電腦密碼，接在釣魚關卡之前。
+"""機考關卡（Computer Exam Chapter）：找教室 → 紙條 → NTHU OJ，接在釣魚關卡之前。
 
 流程（由 play_exam_chapter 串起）：
     puzzle_find_room → [找教室 60 秒：點門 → 座位表 → 點符合規則的空位；題組每次隨機產生]
+        點錯空位              → 紅線＋紅框標出一位衝突的已入座者（0.5 秒淡出，不顯示文字），扣秒數
+        剩 35 秒              → 助教提示「回憶一下之前學過的八皇后!」
+        剩 15 秒              → 依玩家當下開著的教室：干擾教室 → 排除這間；正確教室 → 「就是這間!快找」；
+                                在走廊（沒開任何教室）→ 隨機排除一間干擾教室
         超時                  → 記一次失敗（見下）
-        找到正確座位          → puzzle_find_room_correct（播到「發現紙條」時彈出紙條）
-                              → [電腦密碼 120 秒：點資料夾 → 輸入 11539]
-        答對                  → puzzle_succeed → 獲得「文件」道具
-        答錯（< 5 次）        → puzzle_wrong（顯示剩餘次數），繼續輸入
-        答錯 5 次 / 超時      → 記一次失敗（見下）
+        找到正確座位          → puzzle_find_room_correct（播到「發現紙條」時彈出紙條：OJ 帳號＋對折才看得出的密碼）
+                              → [NTHU OJ（scenes/nthu_oj.py）COMPUTER_SEC 秒：登入 → Contest 選題 → 修 bug → Submit]
+        All Accepted          → puzzle_succeed → 獲得「文件」道具
+        超時                  → 記一次失敗（見下）；登入失敗、Not Accepted 都不算失敗，可以一直重試
     失敗累計達 TLE_ENDING_FAILS 次（目前 1 次）→ 回傳 None，由 main.py 播 TLE 結局；
-    未達次數 → puzzle_fail → 按鈕重來（找教室失敗：重新找教室；密碼失敗：回到拿到紙條處）
+    未達次數 → puzzle_fail → 按鈕重來（找教室失敗：重新找教室；OJ 超時：回到拿到紙條處）
 
 用法：
     from scenes.exam_scene import play_exam_chapter
@@ -22,7 +25,7 @@ import pygame
 
 from scenes import music, sfx
 from scenes.alchemy_scene import _panel
-from scenes.eight_queens import generate_rooms
+from scenes.eight_queens import generate_rooms, nearest_conflict
 from scenes.dialogue_scene import (
     ASSET_DIR, FONT_ANTIALIAS, SCREEN_H, SCREEN_W, _make_font, _present, _wrap,
     get_virtual_screen, get_virtual_snapshot, handle_window_event, init_display,
@@ -31,23 +34,39 @@ from scenes.dialogue_scene import (
 
 # ---------------- 可調整設定 ----------------
 FIND_ROOM_SEC = 60            # 階段一：找教室 1 分鐘
-COMPUTER_SEC = 120            # 階段三：密碼解謎 2 分鐘
+COMPUTER_SEC = 300            # 階段三：NTHU OJ（登入＋選題＋debug）5 分鐘
 SEAT_PENALTY_SEC = 5          # 點錯座位扣的秒數（0 = 不扣）
-MAX_WRONG = 5                 # 密碼最多錯幾次
-TLE_ENDING_FAILS = 1          # 這一輪上機考累計失敗（超時或密碼錯 MAX_WRONG 次）幾次就強制進 TLE 結局
-PASSWORD = "11539"
+TLE_ENDING_FAILS = 1          # 這一輪上機考累計失敗（超時）幾次就強制進 TLE 結局
+# 紙條上的 OJ 帳密（暫定）。密碼是純數字（最多 7 位）時會畫成「對折才看得出來」的 7 段數字，否則直接寫明文
+OJ_USERNAME = "s113062001"
+OJ_PASSWORD = "11539"
 
 BG_FIND_ROOM = "bg_game_find_room.png"
 BG_COMPUTER = "bg_computer.png"          # 還沒有圖檔時會自動用程式畫的佔位桌面
 DOOR_IDLE = "obj_idle_find_room_door.png"
 DOOR_SELECT = "obj_select_find_room_door.png"
-FOLDER_IMG = "obj_idle_folder.png"       # 還沒有圖檔時會自動用程式畫的佔位資料夾
 
 # 座位表：ROWS x COLS；Row 1 最靠近黑板；Col 1~8 由左至右，兩兩一組
 # 已入座的人每次進關隨機產生（scenes/eight_queens.py）
 ROWS, COLS = 8, 8
 DOOR_NAMES = ["教室一", "教室二", "教室三"]    # 門上的標示（依位置由左至右，固定不變）
 WRONG_SEAT_TEXT = "這不是我的座位！請再確認規則"
+
+# 點錯空位：被點的空位與一位衝突的已入座者之間畫紅線＋紅框（只有視覺，不顯示衝突類型文字）
+CONFLICT_FLASH_MS = 500       # 紅線／紅框淡出時間
+
+# 助教提示（依剩餘秒數觸發，每次進關各觸發一次）
+TA_HINT_MS = 4500             # 對話氣泡顯示多久（最後 0.5 秒淡出）
+TA_HINT_RECALL_SEC = 35
+TA_HINT_RECALL_TEXT = "回憶一下之前學過的八皇后!"
+TA_HINT_EXCLUDE_SEC = 15      # 依玩家當下開著的教室決定（見 _exclude_hint）
+TA_HINT_EXCLUDE_TEXT = "這間不是，快找其他兩間!"      # 開著干擾教室（排除這間）或在走廊（隨機排除一間）
+TA_HINT_CORRECT_TEXT = "就是這間!快找"               # 開著的剛好是正確教室：不排除任何一間
+TA_IMG = "char_TA_talk.png"
+TA_RECT = pygame.Rect(0, 0, 180, 205)      # 右下角，在座位表彈窗（右緣 x=1710）外側
+TA_RECT.bottomright = (SCREEN_W - 16, SCREEN_H - 8)
+TA_BUBBLE = pygame.Rect(0, 0, 320, 150)    # 頭像上方；座位區右緣約 x=1558、三扇門右緣約 x=1561，都不會蓋到
+TA_BUBBLE.bottomright = (SCREEN_W - 20, TA_RECT.top - 18)
 
 # 座位規則文件：內容之後在這裡填入（\n 換行）
 RULES_TITLE = "座位規則"
@@ -83,13 +102,6 @@ GRID_TOP = PANEL.top + 215
 
 NOTE_RECT = pygame.Rect(0, 0, 1200, 560)
 NOTE_RECT.center = (SCREEN_W // 2, SCREEN_H // 2)
-NOTE_BTN = pygame.Rect(40, SCREEN_H - 120, 200, 80)          # 左下角：重看紙條
-FOLDER_RECT = pygame.Rect(0, 0, 170, 150)
-FOLDER_RECT.topleft = (150, 160)
-PW_RECT = pygame.Rect(0, 0, 560, 780)
-PW_RECT.center = (SCREEN_W // 2, SCREEN_H // 2 + 10)
-PW_NOTE_BTN = pygame.Rect(0, 0, 240, 90)                     # 密碼視窗右側：重看紙條
-PW_NOTE_BTN.topleft = (PW_RECT.right + 40, PW_RECT.top + 100)
 
 TEXT = (255, 255, 255)
 HINT = (220, 220, 220)
@@ -143,21 +155,6 @@ def _scaled_to_height(img, h):
     return pygame.transform.smoothscale(img, (int(img.get_width() * h / img.get_height()), h))
 
 
-def _folder_surface():
-    img = _load_img("obj", FOLDER_IMG)
-    if img is not None:
-        scale = min(FOLDER_RECT.w / img.get_width(), FOLDER_RECT.h / img.get_height())
-        return pygame.transform.smoothscale(
-            img, (max(1, int(img.get_width() * scale)), max(1, int(img.get_height() * scale))))
-    s = pygame.Surface(FOLDER_RECT.size, pygame.SRCALPHA)
-    w, h = s.get_size()
-    pygame.draw.rect(s, (214, 170, 60), (0, 14, w * 0.42, 30), border_top_left_radius=10,
-                     border_top_right_radius=10)
-    pygame.draw.rect(s, (240, 196, 80), (0, 30, w, h - 30), border_radius=12)
-    pygame.draw.rect(s, (150, 110, 30), (0, 30, w, h - 30), 4, border_radius=12)
-    return s
-
-
 # ---------------- 畫面輸出（相容視窗縮放） ----------------
 class _Frame:
     """每個 loop 開頭 begin() 取得 1920x1080 虛擬畫布繪圖目標，結尾 end() 完成等比縮放與 flip。"""
@@ -182,8 +179,9 @@ def _draw_timer(target, font, remaining_ms, label):
     r = t.get_rect(topright=(SCREEN_W - 50, 40))
     _panel(target, r.inflate(40, 20), (0, 0, 0, 150), (180, 180, 255), 3, 12)
     target.blit(t, r)
-    lab = _make_font(32).render(label, FONT_ANTIALIAS, HINT)
-    target.blit(lab, lab.get_rect(topright=(r.right, r.bottom + 22)))
+    if label:
+        lab = _make_font(32).render(label, FONT_ANTIALIAS, HINT)
+        target.blit(lab, lab.get_rect(topright=(r.right, r.bottom + 22)))
 
 
 def _tick_sound(state, remaining_ms):
@@ -199,19 +197,22 @@ TLE_TEXT_SIZE = 192           # 釣魚「沒釣到」是 96；這裡放大一倍
 TLE_OUTLINE_PX = 6
 
 
-def _show_tle(bg):
+def _show_tle(bg, color=None, hold_ms=TLE_HOLD_MS):
     """時間到：畫面只留背景（所有彈窗關閉、無法操作），中央顯示描邊大字 TLE，停留後返回。
-    風格與釣魚關卡「沒釣到東西。」一致：白字 + 黑色描邊（共用 fishing_scene._outlined）。"""
+    預設風格與釣魚關卡「沒釣到東西。」一致：白字 + 黑色描邊（共用 fishing_scene._outlined）；
+    color / hold_ms 可改字色與停留時間（NTHU OJ 用紅字 1.5 秒）。每次出現都把成就統計 tle_count +1。"""
     from scenes.fishing_scene import _outlined
     from scenes.dialogue_scene import TEXT_COLOR
+    import achievements
+    achievements.add_stat("tle_count")
     frame = _Frame()
     clock = pygame.time.Clock()
-    surf = _outlined(_make_font(TLE_TEXT_SIZE), "TLE", TEXT_COLOR, TLE_OUTLINE_PX)
+    surf = _outlined(_make_font(TLE_TEXT_SIZE), "TLE", color or TEXT_COLOR, TLE_OUTLINE_PX)
     sfx.play("timeout")
     pygame.event.clear()
     clock.tick()
     elapsed = 0
-    while elapsed < TLE_HOLD_MS:
+    while elapsed < hold_ms:
         elapsed += clock.tick(60)
         for event in pygame.event.get():      # 只處理關閉視窗與視窗縮放，其餘點擊/按鍵一律忽略
             if event.type == pygame.QUIT:
@@ -325,6 +326,124 @@ def _draw_seating(target, fonts, room, label, mouse):
     target.blit(legend, legend.get_rect(midbottom=(PANEL.centerx, PANEL.bottom - 22)))
 
 
+def _draw_conflict(target, flash):
+    """點錯空位的回饋：被點的空位與衝突者之間的紅線＋兩個紅框，CONFLICT_FLASH_MS 內淡出。"""
+    k = max(0.0, flash["ms"] / CONFLICT_FLASH_MS)
+    a, b = _seat_rect(*flash["seat"]), _seat_rect(*flash["other"])
+    layer = pygame.Surface((SCREEN_W, SCREEN_H), pygame.SRCALPHA)
+    pygame.draw.line(layer, (255, 50, 50, int(170 * k)), a.center, b.center, 8)
+    for r in (a, b):
+        pygame.draw.rect(layer, (255, 50, 50, int(230 * k)), r.inflate(14, 14), 6, border_radius=10)
+    target.blit(layer, (0, 0))
+
+
+def _exclude_hint(rooms, open_room):
+    """剩 15 秒的助教提示：回傳 (提示文字, 要排除的門索引或 None)。
+    開著干擾教室 → 排除這間；開著正確教室 → 不排除；在走廊 → 隨機排除一間干擾教室。"""
+    if open_room is not None:
+        if rooms[open_room]["correct"] is not None:
+            return TA_HINT_CORRECT_TEXT, None
+        return TA_HINT_EXCLUDE_TEXT, open_room
+    return TA_HINT_EXCLUDE_TEXT, random.choice([i for i, r in enumerate(rooms) if r["correct"] is None])
+
+
+_ta_cache = {}
+
+
+def _ta_portrait(size=None):
+    """助教頭像：從全畫面立繪裁出人物再等比縮放進 size（預設 TA_RECT 大小）；找不到素材回傳 None。"""
+    size = tuple(size or TA_RECT.size)
+    if size not in _ta_cache:
+        img = _load_img("char", TA_IMG)
+        if img is not None:
+            img = img.subsurface(img.get_bounding_rect()).copy()
+            scale = min(size[0] / img.get_width(), size[1] / img.get_height())
+            img = pygame.transform.smoothscale(
+                img, (max(1, int(img.get_width() * scale)), max(1, int(img.get_height() * scale))))
+        _ta_cache[size] = img
+    return _ta_cache[size]
+
+
+def _draw_ta_portrait(target, font, ta_rect):
+    img = _ta_portrait(ta_rect.size)
+    if img is not None:
+        target.blit(img, img.get_rect(midbottom=ta_rect.midbottom))
+    else:
+        pygame.draw.circle(target, (240, 200, 160), ta_rect.center, min(ta_rect.size) // 2 - 10)
+        lab = font.render("助教", FONT_ANTIALIAS, INK)
+        target.blit(lab, lab.get_rect(center=ta_rect.center))
+
+
+def _wrap_words(text, font, max_w):
+    """換行時盡量不把英文、程式碼（連續的非空白 ASCII 字元）從中間切開；中文照字換行。
+    單一個英文字比整行還寬時才退回逐字切。"""
+    import re
+    lines, cur = [], ""
+    for tok in re.findall(r"[!-~]+|\s|.", text):
+        if cur and font.size(cur + tok)[0] > max_w:
+            lines.append(cur.rstrip())
+            cur = tok.lstrip()
+        else:
+            cur += tok
+        while font.size(cur)[0] > max_w:              # 太長的英文字：逐字切
+            cut = max(1, len(_wrap(cur, font, max_w)[0]))
+            lines.append(cur[:cut])
+            cur = cur[cut:]
+    if cur:
+        lines.append(cur)
+    return lines
+
+
+def _ta_bubble_rect(font, text, ta_rect=TA_RECT, bubble=TA_BUBBLE):
+    """氣泡寬度與右下角位置照 bubble，高度隨文字行數增加（往上長），最少 bubble.h。"""
+    lines = _wrap_words(text, font, bubble.w - 40)
+    h = max(bubble.h, 12 + font.get_linesize() + 4 + len(lines) * (font.get_linesize() + 2) + 18)
+    r = pygame.Rect(0, 0, bubble.w, h)
+    r.bottomright = bubble.bottomright
+    return r, lines
+
+
+def _draw_ta_hint(target, font, text, ms, ta_rect=TA_RECT, bubble=TA_BUBBLE):
+    """助教頭像＋對話氣泡（預設在右下角）；ms 為剩餘顯示時間，最後 0.5 秒淡出。"""
+    alpha = min(255, int(255 * ms / 500))
+    br, lines = _ta_bubble_rect(font, text, ta_rect, bubble)
+    area = br.union(ta_rect).inflate(8, 8)               # 只開氣泡＋頭像這麼大的圖層（每幀都要畫，省一點）
+    layer = pygame.Surface(area.size, pygame.SRCALPHA)
+    br, ta_rect = br.move(-area.x, -area.y), ta_rect.move(-area.x, -area.y)
+    _draw_ta_portrait(layer, font, ta_rect)
+    pygame.draw.rect(layer, PAPER, br, border_radius=18)
+    pygame.draw.rect(layer, INK, br, 4, border_radius=18)
+    tail = [(br.right - 110, br.bottom - 2), (br.right - 60, br.bottom - 2),
+            (ta_rect.centerx, ta_rect.top + 12)]
+    pygame.draw.polygon(layer, PAPER, tail)
+    pygame.draw.lines(layer, INK, False, tail, 4)
+    name = font.render("助教", FONT_ANTIALIAS, ORANGE)
+    layer.blit(name, (br.left + 20, br.top + 12))
+    y = br.top + 12 + font.get_linesize() + 4
+    for ln in lines:
+        layer.blit(font.render(ln, FONT_ANTIALIAS, INK), (br.left + 20, y))
+        y += font.get_linesize() + 2
+    layer.set_alpha(alpha)
+    target.blit(layer, area)
+
+
+def _draw_excluded(target, font, door):
+    """被助教排除的門：灰暗遮罩＋紅色 X＋「已排除」。"""
+    shade = pygame.Surface(door.size, pygame.SRCALPHA)
+    shade.fill((20, 20, 25, 150))
+    target.blit(shade, door.topleft)
+    x = door.inflate(-60, -int(door.h * 0.35))
+    x.w = x.h = min(x.w, x.h)
+    x.center = door.center
+    for p, q in ((x.topleft, x.bottomright), (x.topright, x.bottomleft)):
+        pygame.draw.line(target, (120, 0, 0), p, q, 26)
+        pygame.draw.line(target, (235, 40, 40), p, q, 16)
+    t = font.render("已排除", FONT_ANTIALIAS, TEXT)
+    tr = t.get_rect(center=(door.centerx, x.bottom + 50))
+    _panel(target, tr.inflate(30, 12), (160, 30, 30, 220), (255, 200, 200), 2, 10)
+    target.blit(t, tr)
+
+
 # ---------------- 階段一：找教室 ----------------
 def run_find_room():
     """成功找到座位回傳 True；時間到回傳 False。"""
@@ -350,6 +469,11 @@ def run_find_room():
     toast, toast_ms = "", 0
     mouse = (0, 0)
     tick = {}
+    # 以下狀態都是這次進關的區域變數：失敗重來會重新呼叫 run_find_room，自然全部歸零
+    flash = None                          # 點錯空位的衝突回饋 {"room", "seat", "other", "ms"}
+    ta_text, ta_ms = "", 0                # 目前顯示中的助教提示
+    ta_fired = set()                      # 已觸發過的提示秒數
+    excluded = None                       # 被助教排除的干擾教室（門的索引）
 
     music.play("tension")
     pygame.key.stop_text_input()
@@ -360,10 +484,22 @@ def run_find_room():
         dt = clock.tick(60)
         remaining_ms -= dt
         toast_ms = max(0, toast_ms - dt)
+        ta_ms = max(0, ta_ms - dt)
+        if flash:
+            flash["ms"] -= dt
+            if flash["ms"] <= 0 or flash["room"] != open_room:
+                flash = None
         if remaining_ms <= 0:
             _show_tle(bg)
             return False
         _tick_sound(tick, remaining_ms)
+        for sec, text in ((TA_HINT_RECALL_SEC, TA_HINT_RECALL_TEXT), (TA_HINT_EXCLUDE_SEC, TA_HINT_EXCLUDE_TEXT)):
+            if remaining_ms <= sec * 1000 and sec not in ta_fired:
+                ta_fired.add(sec)
+                if sec == TA_HINT_EXCLUDE_SEC:
+                    text, excluded = _exclude_hint(rooms, open_room)
+                ta_text, ta_ms = text, TA_HINT_MS
+                sfx.play("paper")
 
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
@@ -401,6 +537,9 @@ def run_find_room():
                         sfx.play("success")
                         return True
                     sfx.play("buzz")
+                    hit = nearest_conflict(seat, rooms[open_room]["taken"])
+                    if hit:
+                        flash = {"room": open_room, "seat": seat, "other": hit[0], "ms": CONFLICT_FLASH_MS}
                     toast = WRONG_SEAT_TEXT
                     toast_ms = 1800
                     if SEAT_PENALTY_SEC:
@@ -420,13 +559,18 @@ def run_find_room():
             lr = lab.get_rect(midtop=(d.centerx, d.bottom + 16))
             _panel(target, lr.inflate(30, 12), (0, 0, 0, 160), (180, 180, 255), 2, 10)
             target.blit(lab, lr)
+            if i == excluded:
+                _draw_excluded(target, fonts["big"], d)
         hint = fonts["small"].render("點擊門查看座位表，找到自己的座位", FONT_ANTIALIAS, TEXT)
         hr = hint.get_rect(midtop=(SCREEN_W // 2, 40))
         _panel(target, hr.inflate(40, 20), (0, 0, 0, 150), (180, 180, 255), 3, 12)
         target.blit(hint, hr)
 
         if open_room is not None:
-            _draw_seating(target, fonts, rooms[open_room], DOOR_NAMES[open_room], mouse)
+            label = DOOR_NAMES[open_room] + ("（已排除）" if open_room == excluded else "")
+            _draw_seating(target, fonts, rooms[open_room], label, mouse)
+            if flash:
+                _draw_conflict(target, flash)
         hov_rules = RULES_BTN.collidepoint(mouse) and not rules_open
         _panel(target, RULES_BTN, (245, 232, 196, 245), GOLD if hov_rules else INK, 5, 14)
         rt = fonts["small"].render(RULES_BTN_LABEL, FONT_ANTIALIAS, INK)
@@ -440,34 +584,40 @@ def run_find_room():
         if rules_open:
             _draw_doc_view(target, fonts, RULES_TITLE, RULES_TEXT, "點擊任意處或按空白鍵關閉")
             _draw_timer(target, fonts["big"], remaining_ms, "找教室")
+        if ta_ms:
+            _draw_ta_hint(target, fonts["small"], ta_text, ta_ms)
         frame.end()
 
 
 # ---------------- 紙條 ----------------
-# 每個「欄」是一位數字的 7 段顯示格（寬 CW、高 CH）。右半張紙從摺痕往右依序是第 1~5 欄，
-# 左半張紙從摺痕往左依序是第 1~5 欄；沿摺痕對折時，同一欄的左右兩半（左半張為鏡像）疊合成一位數字：
-#   欄 1：右 ' + 左 ╷        → 1
-#   欄 2：右 ╷ + 左 ''       → 1
-#   欄 3：右 ≡(含左上短豎) + 左 ╷  → 5
-#   欄 4：右 │ + 左 ≡        → 3
-#   欄 5：右 □ + 左 └（鏡像成 ┘） → 9
+# 紙條約 2/3 處有一道摺痕。左上寫著 OJ 帳號；密碼的每一位數字是一個 7 段顯示格，
+# 筆畫拆成兩半：一半畫在摺痕右邊，另一半以摺痕為軸「鏡像」畫在左邊。
+# 沿摺痕對折（或按紙條下方的「對折」）時兩半疊在一起，才看得出完整的數字。
+# 拆法由 _split_digit 依 OJ_PASSWORD 自動產生，改密碼不用重畫；密碼不是純數字時直接寫明文。
 CW, CH, PITCH, FIRST_OFFSET, STROKE = 44, 150, 66, 34, 9
 _H = CH / 2
-# 線段格式：("h", x1, x2, y) 水平；("v", x, y1, y2) 垂直（格內座標，右半張畫法）
-_RIGHT_PIECES = [
-    [("v", CW, 0, _H)],                                                         # '
-    [("v", CW, _H, CH)],                                                        # ╷
-    [("h", 0, CW, 0), ("h", 0, CW, _H), ("h", 0, CW, CH), ("v", 0, 0, _H)],     # ≡（含左上短豎）
-    [("v", CW, 0, CH)],                                                         # │
-    [("h", 0, CW, 0), ("h", 0, CW, _H), ("v", 0, 0, _H), ("v", CW, 0, _H)],     # □
-]
-_LEFT_PIECES = [
-    [("v", CW, _H, CH)],                                                        # ╷
-    [("v", CW, 0, _H * 0.4), ("v", CW, _H * 0.6, _H)],                          # ''
-    [("v", CW, _H, CH)],                                                        # ╷
-    [("h", 0, CW, 0), ("h", 0, CW, _H), ("h", 0, CW, CH)],                      # ≡
-    [("v", CW, _H, CH), ("h", 0, CW, CH)],                                      # └（鏡像後）
-]
+# 7 段顯示的線段（格內座標）：("h", x1, x2, y) 水平；("v", x, y1, y2) 垂直
+_SEGMENTS = {
+    "a": ("h", 0, CW, 0), "b": ("v", CW, 0, _H), "c": ("v", CW, _H, CH), "d": ("h", 0, CW, CH),
+    "e": ("v", 0, _H, CH), "f": ("v", 0, 0, _H), "g": ("h", 0, CW, _H),
+}
+_DIGIT_SEGS = {
+    "0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc",
+    "5": "afgcd", "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg",
+}
+NOTE_FOLD_MS = 450
+NOTE_FOLD_BTN = pygame.Rect(0, 0, 260, 70)
+NOTE_FOLD_BTN.midtop = (SCREEN_W // 2, NOTE_RECT.bottom + 24)
+# 對折按鈕的解鎖節奏（從進入 OJ 階段起算；對話中單獨看紙條則從打開紙條起算）
+NOTE_FOLD_HINT_MS = 15_000          # 15 秒後：只出現文字提示
+NOTE_FOLD_UNLOCK_MS = 30_000        # 30 秒後：才出現可以按的「對折」按鈕（F 鍵也是這時才有用）
+NOTE_FOLD_HINT_TEXT = "中間摺痕好像可以摺起來?"
+
+
+def _split_digit(digit, k):
+    """第 k 位數字的筆畫拆成 (摺痕右邊, 摺痕左邊) 兩半；兩半都至少有一筆，奇偶位交錯拆法。"""
+    segs = _DIGIT_SEGS[digit]
+    return segs[k % 2::2], segs[1 - k % 2::2]
 
 
 def _stroke_rect(seg, ox, oy, fold_x, mirror):
@@ -485,25 +635,29 @@ def _stroke_rect(seg, ox, oy, fold_x, mirror):
                        abs(xb - xa) + STROKE, abs(yb - ya) + STROKE)
 
 
-_note_cache = []
+_note_cache = {}
 
 
 def _build_note():
-    """預先畫好整張紙條（不含半透明遮罩）。"""
+    """預先畫好紙條：{"full": 整張, "fold_x": 摺痕位置, "folded": 對折後的樣子}。"""
     if _note_cache:
-        return _note_cache[0]
-    r = NOTE_RECT
-    s = pygame.Surface(r.size, pygame.SRCALPHA)
-    local = s.get_rect()
-    pygame.draw.rect(s, PAPER, local, border_radius=10)
+        return _note_cache
+    local = pygame.Rect(0, 0, *NOTE_RECT.size)
+    digits = OJ_PASSWORD.isdigit() and 0 < len(OJ_PASSWORD) <= 7
+    span = FIRST_OFFSET + len(OJ_PASSWORD) * PITCH
+    fold_x = local.w - 40 - span if digits else local.w * 2 // 3
+
+    paper = pygame.Surface(local.size, pygame.SRCALPHA)
+    pygame.draw.rect(paper, PAPER, local, border_radius=10)
     rng = random.Random(7)
     for _ in range(260):                                          # 紙張雜點質感
         x, y = rng.randrange(local.w), rng.randrange(local.h)
         v = rng.randint(-14, 8)
-        pygame.draw.circle(s, (PAPER[0] + v, PAPER[1] + v, PAPER[2] + v), (x, y), rng.randint(1, 2))
+        pygame.draw.circle(paper, (PAPER[0] + v, PAPER[1] + v, PAPER[2] + v), (x, y), rng.randint(1, 2))
     for y in range(40, local.h, 44):                              # 淡淡的橫線
-        pygame.draw.line(s, (228, 214, 176), (20, y), (local.w - 20, y), 1)
-    fold_x = local.w * 2 // 3                                     # 約 2/3 處的摺痕
+        pygame.draw.line(paper, (228, 214, 176), (20, y), (local.w - 20, y), 1)
+
+    s = paper.copy()
     for i in range(36):                                           # 摺痕兩側陰影漸層
         a = int(46 * (1 - i / 36))
         sh = pygame.Surface((1, local.h), pygame.SRCALPHA)
@@ -514,30 +668,109 @@ def _build_note():
     while y < local.h - 14:                                       # 摺痕虛線
         pygame.draw.line(s, (130, 100, 70), (fold_x, y), (fold_x, min(y + 16, local.h - 14)), 3)
         y += 28
-    # 黑色 TEAM
-    big = _make_font(96)
-    team = big.render("TEAM", FONT_ANTIALIAS, (20, 20, 20))
-    s.blit(team, team.get_rect(midleft=(56, local.centery)))
-    # 橘色殘缺筆畫
-    oy = local.centery - CH // 2
-    for k in range(5):
-        ox = fold_x + FIRST_OFFSET + k * PITCH
-        for seg in _RIGHT_PIECES[k]:
-            pygame.draw.rect(s, ORANGE, _stroke_rect(seg, ox, oy, fold_x, False))
-        for seg in _LEFT_PIECES[k]:
-            pygame.draw.rect(s, ORANGE, _stroke_rect(seg, ox, oy, fold_x, True))
+
+    ink = (20, 20, 20)
+    f64, f48 = _make_font(64), _make_font(48)
+    s.blit(f48.render("NTHU OJ", FONT_ANTIALIAS, (90, 70, 50)), (56, 40))
+    s.blit(f64.render(f"帳號 {OJ_USERNAME}", FONT_ANTIALIAS, ink), (56, 120))
+    pw_label = f64.render("密碼", FONT_ANTIALIAS, ink)
+    oy = 250
+    s.blit(pw_label, pw_label.get_rect(midleft=(56, oy + CH // 2)))
+    right = pygame.Surface(local.size, pygame.SRCALPHA)           # 只有摺痕右邊的筆畫（對折時透出來）
+    if digits:
+        for k, d in enumerate(OJ_PASSWORD):
+            ox = fold_x + FIRST_OFFSET + k * PITCH
+            r_segs, l_segs = _split_digit(d, k)
+            for name in r_segs:
+                pygame.draw.rect(right, ORANGE, _stroke_rect(_SEGMENTS[name], ox, oy, fold_x, False))
+            for name in l_segs:
+                pygame.draw.rect(s, ORANGE, _stroke_rect(_SEGMENTS[name], ox, oy, fold_x, True))
+        s.blit(right, (0, 0))
+    else:
+        t = f64.render(OJ_PASSWORD, FONT_ANTIALIAS, ORANGE)
+        s.blit(t, t.get_rect(midleft=(pw_label.get_rect().w + 90, oy + CH // 2)))
     pygame.draw.rect(s, (150, 120, 80), local, 5, border_radius=10)
-    _note_cache.append(s)
-    return s
+
+    # 對折後：左半張翻到摺痕右邊（字變鏡像、鏡像的筆畫變正），右半張的筆畫從紙背透出來
+    flap = pygame.transform.flip(s.subsurface((0, 0, fold_x, local.h)), True, False)
+    folded = flap.copy()
+    under = right.subsurface((fold_x, 0, local.w - fold_x, local.h)).copy()
+    under.set_alpha(200)
+    folded.blit(under, (0, 0))
+    pygame.draw.rect(folded, (150, 120, 80), folded.get_rect(), 5, border_radius=10)
+
+    _note_cache.update(full=s, fold_x=fold_x, folded=folded,
+                       front=s.subsurface((0, 0, fold_x, local.h)).copy(),
+                       rest=s.subsurface((fold_x, 0, local.w - fold_x, local.h)).copy())
+    return _note_cache
 
 
-def _draw_note(target, font):
-    shade = pygame.Surface((SCREEN_W, SCREEN_H), pygame.SRCALPHA)
-    shade.fill((0, 0, 0, 170))
-    target.blit(shade, (0, 0))
-    target.blit(_build_note(), NOTE_RECT.topleft)
-    hint = font.render("點擊任意處或按空白鍵收起", FONT_ANTIALIAS, HINT)
-    target.blit(hint, hint.get_rect(midtop=(SCREEN_W // 2, NOTE_RECT.bottom + 30)))
+class _NoteView:
+    """紙條彈窗：點「對折／攤開」切換（有翻頁動畫），點其他地方或按空白／Esc／Enter 收起。
+
+    對折按鈕不是一開始就有：elapsed_ms() 到 NOTE_FOLD_HINT_MS 先出現文字提示，
+    到 NOTE_FOLD_UNLOCK_MS 才出現按鈕。elapsed_ms 不給時，從打開紙條起算。
+    """
+
+    def __init__(self, elapsed_ms=None):
+        self.folded = False
+        self.t = 0.0                       # 0 = 攤開，1 = 對折完成
+        self.own_ms = 0
+        self.elapsed_ms = elapsed_ms or (lambda: self.own_ms)
+
+    def can_fold(self):
+        return self.elapsed_ms() >= NOTE_FOLD_UNLOCK_MS
+
+    def update(self, dt):
+        self.own_ms += dt
+        goal = 1.0 if self.folded else 0.0
+        step = dt / NOTE_FOLD_MS
+        self.t = min(goal, self.t + step) if self.t < goal else max(goal, self.t - step)
+
+    def handle(self, event):
+        """回傳 True 表示紙條要收起。"""
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            pos = screen_to_virtual(event.pos)
+            if pos is not None and self.can_fold() and NOTE_FOLD_BTN.collidepoint(pos):
+                self.folded = not self.folded
+                sfx.play("paper")
+                return False
+        if (event.type == pygame.KEYDOWN and event.key == pygame.K_f) or \
+                (event.type == pygame.TEXTINPUT and event.text in ("f", "F")):
+            if event.type == pygame.KEYDOWN and self.can_fold():
+                self.folded = not self.folded
+                sfx.play("paper")
+            return False
+        return _is_close_event(event)
+
+    def draw(self, target, font, mouse=(0, 0)):
+        shade = pygame.Surface((SCREEN_W, SCREEN_H), pygame.SRCALPHA)
+        shade.fill((0, 0, 0, 170))
+        target.blit(shade, (0, 0))
+        n = _build_note()
+        fx, h = n["fold_x"], NOTE_RECT.h
+        t = 1 - (1 - self.t) ** 2 if self.folded else self.t ** 0.5        # 緩動
+        # 對折後的寬度是 fold_x，整體往右平移讓結果置中
+        dx = int((SCREEN_W // 2 - (NOTE_RECT.x + fx + fx // 2)) * t)
+        x0, y0 = NOTE_RECT.x + dx, NOTE_RECT.y
+        target.blit(n["rest"], (x0 + fx, y0))
+        if t < 0.5:                                       # 左半張往摺痕收窄（正面）
+            w = max(1, int(fx * (1 - 2 * t)))
+            target.blit(pygame.transform.scale(n["front"], (w, h)), (x0 + fx - w, y0))
+        else:                                             # 翻過摺痕後展開（背面）
+            w = max(1, int(fx * (2 * t - 1)))
+            target.blit(pygame.transform.scale(n["folded"], (w, h)), (x0 + fx, y0))
+        ms = self.elapsed_ms()
+        if ms >= NOTE_FOLD_UNLOCK_MS:
+            hov = NOTE_FOLD_BTN.collidepoint(mouse)
+            _panel(target, NOTE_FOLD_BTN, (245, 232, 196, 250), GOLD if hov else INK, 4, 14)
+            lab = font.render("攤開 (F)" if self.folded else "沿摺痕對折 (F)", FONT_ANTIALIAS, INK)
+            target.blit(lab, lab.get_rect(center=NOTE_FOLD_BTN.center))
+        elif ms >= NOTE_FOLD_HINT_MS:
+            tip = font.render(NOTE_FOLD_HINT_TEXT, FONT_ANTIALIAS, (255, 236, 170))
+            target.blit(tip, tip.get_rect(center=NOTE_FOLD_BTN.center))
+        hint = font.render("點擊其他地方或按空白鍵收起", FONT_ANTIALIAS, HINT)
+        target.blit(hint, hint.get_rect(midtop=(SCREEN_W // 2, NOTE_FOLD_BTN.bottom + 18)))
 
 
 def _is_close_event(event):
@@ -556,87 +789,29 @@ def show_note():
     frame = _Frame()
     font = _make_font(32)
     clock = pygame.time.Clock()
+    view = _NoteView()
+    mouse = (0, 0)
     pygame.event.clear()
     sfx.play("paper")
     while True:
-        clock.tick(60)
+        view.update(clock.tick(60))
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 _quit()
             if handle_window_event(event):
                 continue
-            if _is_close_event(event):
+            if event.type == pygame.MOUSEMOTION:
+                mouse = screen_to_virtual(event.pos, clamp=True)
+            elif view.handle(event):
                 sfx.play("paper")
                 return
         target = frame.begin()
         target.blit(backdrop, (0, 0))
-        _draw_note(target, font)
+        view.draw(target, font, mouse)
         frame.end()
 
 
-# ---------------- 階段三：電腦密碼 ----------------
-KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "C", "0", "OK"]
-
-
-def _key_rects():
-    rects = {}
-    kw, kh, g = 150, 100, 20
-    left = PW_RECT.centerx - (3 * kw + 2 * g) // 2
-    top = PW_RECT.top + 270
-    for i, k in enumerate(KEYS):
-        rects[k] = pygame.Rect(left + (i % 3) * (kw + g), top + (i // 3) * (kh + g), kw, kh)
-    return rects
-
-
-def _draw_password(target, fonts, entry, mouse, wrong_count, shake):
-    shade = pygame.Surface((SCREEN_W, SCREEN_H), pygame.SRCALPHA)
-    shade.fill((0, 0, 0, 150))
-    target.blit(shade, (0, 0))
-    r = PW_RECT.move(shake, 0)
-    _panel(target, r, (236, 236, 242, 252), (60, 90, 160), 6, 18)
-    pygame.draw.rect(target, (60, 90, 160), (r.x, r.y, r.w, 76), border_top_left_radius=18,
-                     border_top_right_radius=18)
-    t = fonts["small"].render("資料夾已加密－請輸入密碼", FONT_ANTIALIAS, TEXT)
-    target.blit(t, (r.x + 28, r.y + 22))
-    close = pygame.Rect(0, 0, 50, 50)
-    close.topright = (r.right - 14, r.y + 13)
-    hc = close.collidepoint(mouse)
-    pygame.draw.rect(target, (220, 80, 80) if hc else (170, 60, 60), close, border_radius=8)
-    c = close.inflate(-22, -22)
-    pygame.draw.line(target, TEXT, c.topleft, c.bottomright, 5)
-    pygame.draw.line(target, TEXT, c.topright, c.bottomleft, 5)
-
-    # 五格密碼顯示
-    box_w, g = 84, 14
-    left = r.centerx - (5 * box_w + 4 * g) // 2
-    for i in range(5):
-        b = pygame.Rect(left + i * (box_w + g), r.y + 110, box_w, 100)
-        pygame.draw.rect(target, (255, 255, 255), b, border_radius=8)
-        pygame.draw.rect(target, (60, 90, 160) if i == len(entry) else (150, 150, 170), b,
-                         4 if i == len(entry) else 3, border_radius=8)
-        if i < len(entry):
-            d = fonts["big"].render(entry[i], FONT_ANTIALIAS, INK)
-            target.blit(d, d.get_rect(center=b.center))
-    left_tries = MAX_WRONG - wrong_count
-    info = fonts["small"].render(f"剩餘嘗試次數：{left_tries}", FONT_ANTIALIAS,
-                                 WARN if left_tries <= 2 else (70, 70, 90))
-    target.blit(info, info.get_rect(midtop=(r.centerx, r.y + 228)))
-
-    hover_key = None
-    for k, kr in _key_rects().items():
-        kr = kr.move(shake, 0)
-        hov = kr.collidepoint(mouse)
-        base = {"C": (200, 120, 90), "OK": (80, 160, 100)}.get(k, (90, 110, 170))
-        col = tuple(min(255, v + 40) for v in base) if hov else base
-        pygame.draw.rect(target, col, kr, border_radius=12)
-        pygame.draw.rect(target, (30, 40, 80), kr, 3, border_radius=12)
-        lab = fonts["big"].render({"C": "清除", "OK": "確認"}.get(k, k), FONT_ANTIALIAS, TEXT)
-        target.blit(lab, lab.get_rect(center=kr.center))
-        if hov:
-            hover_key = k
-    return close, hover_key
-
-
+# ---------------- 閱讀視窗（座位規則） ----------------
 def _draw_doc_view(target, fonts, title, text, footer, image=None):
     """閱讀視窗。image：選用的 Surface，會等比縮放置中顯示在標題下方、說明文字上方。"""
     shade = pygame.Surface((SCREEN_W, SCREEN_H), pygame.SRCALPHA)
@@ -695,162 +870,11 @@ def _load_doc_image():
     return img
 
 
+# ---------------- 階段三：NTHU OJ ----------------
 def run_computer():
-    """密碼解開回傳 True；時間到或錯誤達上限回傳 False。"""
-    frame = _Frame()
-    clock = pygame.time.Clock()
-    fonts = {"big": _make_font(48), "small": _make_font(32)}
-    bg = _load_bg(BG_COMPUTER)
-    folder = _folder_surface()
-    folder_pos = folder.get_rect(center=FOLDER_RECT.center)
-
-    remaining_ms = COMPUTER_SEC * 1000
-    wrong_count = 0
-    entry = ""
-    pw_open = False
-    note_open = False
-    shake_ms = 0
-    mouse = (0, 0)
-    tick = {}
-    keys = _key_rects()
-
-    music.play("tension")
-    pygame.key.stop_text_input()
-    pygame.event.clear()
-    clock.tick()
-
-    def submit():
-        nonlocal entry, wrong_count, shake_ms, pw_open
-        if entry == PASSWORD:
-            return True
-        wrong_count += 1
-        entry = ""
-        shake_ms = 400
-        if wrong_count >= MAX_WRONG:
-            return False
-        play_dialogue("puzzle_wrong", variables={"remaining": MAX_WRONG - wrong_count})
-        music.play("tension")
-        pygame.key.stop_text_input()
-        pygame.event.clear()
-        clock.tick()                    # 丟掉劇情期間累積的時間（對話不計時）
-        return None
-
-    while True:
-        dt = clock.tick(60)
-        remaining_ms -= dt
-        shake_ms = max(0, shake_ms - dt)
-        if remaining_ms <= 0:
-            _show_tle(bg)
-            return False
-        _tick_sound(tick, remaining_ms)
-
-        for event in pygame.event.get():
-            if event.type == pygame.QUIT:
-                _quit()
-            elif handle_window_event(event):
-                continue
-            elif event.type == pygame.MOUSEMOTION:
-                mouse = screen_to_virtual(event.pos, clamp=True)
-                continue
-
-            result = "pending"
-            if note_open:
-                if _is_close_event(event):
-                    note_open = False
-                    sfx.play("paper")
-                continue
-            if event.type == pygame.KEYDOWN and pw_open:
-                if event.key == pygame.K_ESCAPE:
-                    pw_open, entry = False, ""
-                    sfx.play("cancel")
-                elif event.key == pygame.K_BACKSPACE:
-                    entry = entry[:-1]
-                elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                    if len(entry) == 5:
-                        result = submit()
-                else:
-                    ch = event.unicode if event.unicode.isdigit() else ""
-                    if not ch and pygame.K_KP0 <= event.key <= pygame.K_KP9:
-                        ch = str(event.key - pygame.K_KP0)
-                    if ch and len(entry) < 5:
-                        entry += ch
-                        sfx.play("advance")
-            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                vpos = screen_to_virtual(event.pos)
-                if vpos is None:
-                    continue
-                mouse = vpos
-                if pw_open:
-                    if PW_NOTE_BTN.collidepoint(mouse):         # 密碼視窗旁的「查看紙條」；已輸入內容保留
-                        note_open = True
-                        sfx.play("paper")
-                    elif pygame.Rect(0, 0, 50, 50).move(PW_RECT.right - 64, PW_RECT.y + 13).collidepoint(mouse):
-                        pw_open, entry = False, ""
-                        sfx.play("cancel")
-                    else:
-                        for k, kr in keys.items():
-                            if not kr.collidepoint(mouse):
-                                continue
-                            if k == "C":
-                                entry = ""
-                                sfx.play("cancel")
-                            elif k == "OK":
-                                if len(entry) == 5:
-                                    result = submit()
-                                else:
-                                    sfx.play("buzz")
-                            elif len(entry) < 5:
-                                entry += k
-                                sfx.play("advance")
-                            break
-                elif NOTE_BTN.collidepoint(mouse):
-                    note_open = True
-                    sfx.play("paper")
-                elif folder_pos.collidepoint(mouse):
-                    pw_open = True
-                    entry = ""
-                    sfx.play("pickup")
-            if result is True:
-                sfx.play("success")
-                return True
-            if result is False:
-                return False
-
-        target = frame.begin()
-        target.blit(bg, (0, 0))
-        hov_folder = not pw_open and not note_open and folder_pos.collidepoint(mouse)
-        if hov_folder:
-            glow = pygame.Surface((folder_pos.w + 30, folder_pos.h + 30), pygame.SRCALPHA)
-            pygame.draw.rect(glow, (255, 255, 255, 80), glow.get_rect(), border_radius=14)
-            target.blit(glow, (folder_pos.x - 15, folder_pos.y - 15))
-        target.blit(folder, folder_pos)
-        fl = fonts["small"].render("資料夾", FONT_ANTIALIAS, TEXT)
-        target.blit(fl, fl.get_rect(midtop=(folder_pos.centerx, folder_pos.bottom + 14)))
-
-        hov_note = NOTE_BTN.collidepoint(mouse) and not pw_open and not note_open
-        _panel(target, NOTE_BTN, (245, 232, 196, 235), GOLD if hov_note else INK, 4, 12)
-        nt = fonts["small"].render("紙條", FONT_ANTIALIAS, INK)
-        target.blit(nt, nt.get_rect(center=NOTE_BTN.center))
-
-        _draw_timer(target, fonts["big"], remaining_ms, "解開文件")
-        if pw_open:
-            shake = int(12 * (shake_ms / 400) * (1 if (shake_ms // 50) % 2 else -1))
-            _draw_password(target, fonts, entry, mouse, wrong_count, shake)
-            hov_pn = PW_NOTE_BTN.collidepoint(mouse) and not note_open
-            _panel(target, PW_NOTE_BTN, (245, 232, 196, 245), GOLD if hov_pn else INK, 5, 14)
-            pt = fonts["small"].render("查看紙條", FONT_ANTIALIAS, INK)
-            target.blit(pt, pt.get_rect(center=PW_NOTE_BTN.center))
-            if not note_open:
-                hint = fonts["small"].render("可用鍵盤輸入數字，Enter 確認，Backspace 刪除，Esc 關閉",
-                                             FONT_ANTIALIAS, HINT)
-                target.blit(hint, hint.get_rect(midbottom=(SCREEN_W // 2, SCREEN_H - 24)))
-        else:
-            hint = fonts["small"].render("點擊資料夾輸入密碼　（左下角可重看紙條）", FONT_ANTIALIAS, HINT)
-            target.blit(hint, hint.get_rect(midbottom=(SCREEN_W // 2, SCREEN_H - 90)))
-        if note_open:
-            _draw_note(target, fonts["small"])
-            _draw_timer(target, fonts["big"], remaining_ms, "解開文件")
-        frame.end()
+    """NTHU OJ 解謎：登入 → 選題 → 修 bug → All Accepted 回傳 True；時間到回傳 False。（scenes/nthu_oj.py）"""
+    from scenes.nthu_oj import run_oj
+    return run_oj()
 
 
 # ---------------- 獲得道具 ----------------
@@ -956,7 +980,7 @@ def _wait_retry(bg, label):
 
 
 def play_exam_chapter(fails=0, on_fail=None):
-    """機考整章：找教室 → 紙條 → 密碼。未達失敗上限時可按鈕重來（密碼失敗回到拿到紙條處）。
+    """機考整章：找教室 → 紙條 → NTHU OJ。未達失敗上限時可按鈕重來（OJ 失敗回到拿到紙條處）。
     fails：這一輪之前已累計的失敗次數（從存檔繼續時帶入）；每失敗一次會呼叫 on_fail(累計次數)。
     累計失敗達 TLE_ENDING_FAILS 次 → 不再重來，回傳 None（由 main.py 播 TLE 結局）。
     過關回傳獲得的道具 dict。"""
@@ -979,14 +1003,14 @@ def play_exam_chapter(fails=0, on_fail=None):
             if fail(BG_FIND_ROOM, "重新找教室", bg_override="bg_game_find_room"):
                 return None
             continue
-        # ---- 階段三：紙條 + 密碼；失敗只回到拿到紙條處 ----
+        # ---- 階段三：紙條 + NTHU OJ；失敗只回到拿到紙條處 ----
         while True:
             play_dialogue("puzzle_find_room_correct", events={"show_note": show_note})
             if run_computer():
                 play_dialogue("puzzle_succeed")
                 show_item_acquired()
                 return {"name": DOC_NAME, "text": DOC_TEXT}
-            if fail(BG_COMPUTER, "重新解謎"):      # 密碼錯 5 次或超時
+            if fail(BG_COMPUTER, "重新解謎"):      # 超時
                 return None
 
 

@@ -37,6 +37,18 @@ ACHIEVEMENT_DEFS = [
         "title": "程設一助教沒有同理心",
         "description": "在上機關卡出現TLE失敗",
     },
+    {
+        # 上機考 NTHU OJ 登入頁，帳號或密碼輸入 SQL Injection 字串並按 Submit 時解鎖（nthu_oj.run_oj）
+        "id": "good_hacker",
+        "title": "我們是好駭客",
+        "description": "試圖對 NTHU OJ 使用 SQL Injection，資安倫理 100 分！",
+    },
+    {
+        # 上機考 NTHU OJ：把 OJ 視窗拖開、露出後面盯著你的助教（Jump Scare）時解鎖（nthu_oj.run_oj）
+        "id": "focus_on_exam",
+        "title": "好好寫上機考",
+        "description": "拖開視窗偷看桌面，結果被後面的助教抓包了！",
+    },
 ]
 
 # Steam 風格右側滑入通知（Toast）外觀與時間設定
@@ -113,6 +125,13 @@ def get_stats():
     return dict(_stats)
 
 
+def add_stat(key, amount=1):
+    """累加統計（例如 tle_count：任何關卡出現 TLE 一次 +1），立即存檔，回傳新的值。"""
+    _stats[key] = int(_stats.get(key, 0)) + amount
+    _save()
+    return _stats[key]
+
+
 def is_unlocked(achievement_id):
     return achievement_id in _unlocked
 
@@ -124,16 +143,30 @@ def _find_def(achievement_id):
     return None
 
 
-def unlock(achievement_id):
-    """解鎖指定成就；若為首次解鎖則存檔並排入通知佇列，回傳 True；已解鎖或無效則回傳 False。"""
+def unlock(achievement_id, renotify=False):
+    """解鎖指定成就；若為首次解鎖則存檔並排入通知佇列，回傳 True；已解鎖或無效則回傳 False。
+
+    renotify=True：已經解鎖過時不再存檔，但還是再跳一次通知（彩蛋型成就用，讓玩家每次觸發都看得到回饋）；
+    同一個成就的通知正在顯示或已在佇列中時不會重複排入。
+    """
     ach = _find_def(achievement_id)
-    if ach is None or achievement_id in _unlocked:
+    if ach is None:
+        return False
+    if achievement_id in _unlocked:
+        if renotify and not _toast_pending(achievement_id):
+            _toast_queue.append(dict(ach))
         return False
     _unlocked.add(achievement_id)
     _save()
     _toast_queue.append(dict(ach))
     print(f"[achievements] 解鎖成就：{ach['title']} ({achievement_id})")
     return True
+
+
+def _toast_pending(achievement_id):
+    if _active_toast is not None and _active_toast["achievement"]["id"] == achievement_id:
+        return True
+    return any(a["id"] == achievement_id for a in _toast_queue)
 
 
 # ---------------- 圖示與通知繪製 ----------------

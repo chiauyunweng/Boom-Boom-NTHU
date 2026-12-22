@@ -1,7 +1,7 @@
 {
   "dialogue_id": "puzzle_wrong",
   "original_id": "puzzle_wrong",
-  "note": "文件密碼輸入錯誤時觸發（{remaining} 會被換成剩餘嘗試次數）",
+  "note": "（目前沒用到）舊版文件密碼輸入錯誤時觸發；電腦解謎改成 NTHU OJ 後登入錯誤不再扣次數（{remaining} 會被換成剩餘嘗試次數）",
   "bg": "bg_game_find_room",
   "characters": [
     "short_and_square"
