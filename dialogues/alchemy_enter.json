@@ -1,0 +1,19 @@
+{
+  "dialogue_id": "alchemy_enter",
+  "original_id": "go_alchemy_1",
+  "bg": "bg_dlg_go_alchemy",
+  "bgm": "campus",
+  "characters": [
+    "short_and_square"
+  ],
+  "lines": [
+    {
+      "speaker": "",
+      "speaker_id": null,
+      "text": "（矮為方偷偷走進化學館。）",
+      "sfx": "footsteps",
+      "bgm": "lab"
+    }
+  ],
+  "note": "走完校園地圖（scenes/campus_map.py，抵達化學館）後接著播"
+}

@@ -1,0 +1,27 @@
+{
+  "dialogue_id": "fishing_leave",
+  "original_id": "fishing_leave",
+  "note": "沒釣完全部物品就按「大地圖」離開成功湖時播放（釣完全部則播 fishing_quit）",
+  "bg": "bg_dlg_go_fishing",
+  "bgm": null,
+  "characters": [
+    "short_and_square"
+  ],
+  "lines": [
+    {
+      "speaker": "矮為方",
+      "speaker_id": "short_and_square",
+      "text": "先釣到這裡吧……"
+    },
+    {
+      "speaker": "矮為方",
+      "speaker_id": "short_and_square",
+      "text": "東西不夠的話，再回來釣就好了。"
+    },
+    {
+      "speaker": "",
+      "speaker_id": null,
+      "text": "(於是矮為方離開了成功湖。)"
+    }
+  ]
+}

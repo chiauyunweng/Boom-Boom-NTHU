@@ -5,13 +5,15 @@
     from scenes.fishing_scene import play_fishing
 
     play_dialogue("fishing_intro")
-    inventory = play_fishing()          # 釣完所有物品、且最後一次釣魚成功後才會返回
+    inventory = play_fishing()          # 釣完所有物品後再成功一次，或按右上角「大地圖」（ESC）返回
+    inventory = play_fishing(owned=["DYY的銅板"])   # 從化學館回來補釣：已有的物品不會再釣到
     play_dialogue("fishing_quit")
 
 流程：
     第一階段：SPACE 啟動判定線 → 再按 SPACE 停止 → 播放收線動畫 → 判定
     第二階段：成功 → 顯示物品（按 SPACE 回到第一階段）；失敗 → 顯示「沒釣到東西。」2 秒後自動回到第一階段
     物品釣完後仍會再釣一次：成功就直接返回（接 fishing_quit）；失敗則照常重來，直到成功。
+    任何時候（收線動畫中除外）都可以按右上角「大地圖」或 ESC 離開，已釣到的物品會帶走。
 
 素材（缺少時會印出警告；判定條三件缺少時用簡易方塊代替，方便先測試）：
     assets/ui/ui_game_judge_bar.png, ui_game_judge_range.png, ui_game_judge_line.png
@@ -68,6 +70,11 @@ TITLE_SIZE = 64
 HINT_READY = "按 SPACE 開始移動判定線"
 HINT_MOVING = "按 SPACE 停止判定線"
 OVERLAY_ALPHA = 170            # 物品畫面的半透明黑底（0~255）
+
+# 右上角紅色圖釘按鈕：離開成功湖、打開校園大地圖（左上角是音量等按鈕）；不顯示已釣到／剩餘物品數
+from scenes.campus_map import draw_map_button, map_button_rect
+LEAVE_RECT = map_button_rect("topright")
+LEAVE_KEYS = (pygame.K_ESCAPE,)
 
 AUTO_START_AFTER_RETURN = False   # True：回到釣魚畫面且收線動畫結束後，判定線自動開始動
 
@@ -156,7 +163,7 @@ def _load_descriptions():
 
 
 class FishingGame:
-    def __init__(self, show_instructions=True):
+    def __init__(self, show_instructions=True, owned=None):
         # --- 素材 ---
         self.bg_sky = _load("bg_game_sky")
         self.bg_cloud = _load("bg_game_move_cloud")
@@ -177,9 +184,12 @@ class FishingGame:
 
         # --- 物品 ---
         descriptions = _load_descriptions()
-        self.items = [{"id": i, "image": _load(img), "name": n, "description": descriptions.get(n, "")}
-                      for i, img, n in ITEMS]
-        self.inventory = []
+        all_items = [{"id": i, "image": _load(img), "name": n, "description": descriptions.get(n, "")}
+                     for i, img, n in ITEMS]
+        owned = set(owned or [])
+        self.items = [it for it in all_items if it["name"] not in owned]          # 還沒釣到的
+        self.inventory = [{"id": it["id"], "name": it["name"], "description": it["description"]}
+                          for it in all_items if it["name"] in owned]           # 之前已經釣到的
         self.current = None
 
         # --- 文字 ---
@@ -205,6 +215,7 @@ class FishingGame:
         self.rod_t = 0.0
         self.fail_timer = 0
         self.done = False
+        self.fished_out = False       # True：全部釣完後又成功釣了一次（→ 接離散數學老師 fishing_quit）
         self._reset_phase1()
         self.state = INTRO if show_instructions else READY
 
@@ -236,6 +247,7 @@ class FishingGame:
     def on_success(self):
         if not self.items:            # 物品已釣完：這次成功就直接結束遊戲
             sfx.stop_fisherman_sound()
+            self.fished_out = True
             self.done = True
             return
         item = random.choice(self.items)
@@ -305,6 +317,19 @@ class FishingGame:
                 if AUTO_START_AFTER_RETURN:
                     self.state = MOVING
 
+    def can_leave(self):
+        return self.state not in (REELING, RETURN)
+
+    def leave(self):
+        if self.can_leave():
+            sfx.stop_fisherman_sound()
+            self.done = True
+
+    def draw_leave_button(self, target, hover):
+        if not self.can_leave():
+            return
+        draw_map_button(target, LEAVE_RECT, hover)
+
     def _begin_return(self):
         self.state, self.rod_t = RETURN, 0.0
         sfx.play("cast")                                # 反向播放釣竿 = 甩竿
@@ -367,16 +392,18 @@ class FishingGame:
             target.blit(self.intro_start, self.intro_start.get_rect(midtop=(SCREEN_W // 2, y)))
 
 
-def play_fishing(screen=None, show_instructions=True):
-    """進行釣魚遊戲，回傳 inventory（list of {"id","name","description"}）。
-    show_instructions：一開始顯示操作說明。"""
+def play_fishing(screen=None, show_instructions=True, owned=None):
+    """進行釣魚遊戲，回傳 inventory（list of {"id","name","description"}，包含 owned）。
+    show_instructions：一開始顯示操作說明。owned：已經有的物品名稱（不會再釣到）。
+    釣完全部再成功一次、或玩家按「大地圖」（ESC）時返回。"""
     if not pygame.get_init():
         pygame.init()
     screen = screen or pygame.display.get_surface()
     if screen is None:
         screen = init_display()
 
-    game = FishingGame(show_instructions)
+    game = FishingGame(show_instructions, owned)
+    mouse = (0, 0)
     canvas = get_virtual_screen()
     clock = pygame.time.Clock()
     pygame.key.stop_text_input()    # 避免中文輸入法吃掉空白鍵
@@ -391,6 +418,13 @@ def play_fishing(screen=None, show_instructions=True):
                 sys.exit()
             elif handle_window_event(event):
                 continue
+            elif event.type == pygame.MOUSEMOTION:
+                mouse = screen_to_virtual(event.pos, clamp=True) or mouse
+            elif event.type == pygame.KEYDOWN and event.key in LEAVE_KEYS:
+                game.leave()
+            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and \
+                    LEAVE_RECT.collidepoint(screen_to_virtual(event.pos) or (-1, -1)):
+                game.leave()
             elif (event.type == pygame.KEYDOWN and event.key == pygame.K_SPACE) or \
                     (event.type == pygame.TEXTINPUT and event.text == " "):
                 space = True            # 同一幀無論收到幾個空白事件，只算一次
@@ -398,17 +432,26 @@ def play_fishing(screen=None, show_instructions=True):
                 if screen_to_virtual(event.pos) is not None:
                     space = True
 
-        game.update(dt, space)
+        if not game.done:
+            game.update(dt, space)
         if game.done:
             sfx.stop_fisherman_sound()
             break
 
         screen = pygame.display.get_surface()
         game.draw(canvas)
+        game.draw_leave_button(canvas, LEAVE_RECT.collidepoint(mouse))
         _present(screen, canvas)
         pygame.display.flip()
 
+    global last_fished_out
+    last_fished_out = game.fished_out
     return game.inventory
+
+
+# 最近一次 play_fishing 是怎麼結束的：True = 全部釣完後又釣了一次（該播離散數學老師 fishing_quit）；
+# False = 按「大地圖」（或 ESC）提早離開（播 fishing_leave）
+last_fished_out = False
 
 
 if __name__ == "__main__":

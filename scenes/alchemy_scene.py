@@ -6,6 +6,8 @@
         第二階段：全部配對完成後棋盤解鎖，拖曳方塊滑動（規則在 scenes/klotski.py）
         氫化鋁鋰推出底部出口 → alchemy_succeed → ending_succeed
         時間到                → alchemy_failed
+    沒釣到的物品在物品欄是空的，無法填裝；這時棋盤左邊有「回成功湖釣魚」按鈕：
+        走校園地圖到成功湖 → 補釣（已有的物品不會再釣到）→ 走回化學館 → 小遊戲重新開始（倒數重算）
 
 用法：
     from scenes.alchemy_scene import play_alchemy_chapter, run_alchemy
@@ -17,6 +19,7 @@ import pygame
 
 import achievements
 from scenes import music, sfx
+from scenes.campus_map import draw_map_button, map_button_rect
 from scenes.klotski import COLS, DIRS, EXIT_COL, ROWS, Board
 from scenes.dialogue_scene import (
     ASSET_DIR, FONT_ANTIALIAS, SCREEN_H, SCREEN_W, _make_font, _present, _wrap,
@@ -88,6 +91,11 @@ SUCCESS_MS = 1500             # 推出出口後停留多久
 
 MANUAL_ICON_RECT = pygame.Rect(0, 0, 150, 190)    # 棋盤右側可點擊的說明書
 MANUAL_ICON_RECT.midleft = (BOARD_RECT.right + 130, BOARD_RECT.centery)
+FISH_RECT = pygame.Rect(0, 0, 300, 150)           # 棋盤左側「回成功湖釣魚」（缺材料時才出現）
+FISH_RECT.midright = (BOARD_RECT.left - 90, BOARD_RECT.centery)
+FISH_LABEL = ("材料不夠？", "回成功湖釣魚")
+MISSING_TOAST = "材料不夠！回成功湖再釣一些吧"
+MAP_RECT = map_button_rect("bottomright")   # 右下角紅色圖釘按鈕「大地圖」（右上角是倒數）
 
 TEXT_COLOR = (255, 255, 255)
 HINT_COLOR = (220, 220, 220)
@@ -336,11 +344,25 @@ def _draw_board(target, highlight_exit):
         pygame.draw.polygon(target, color, [(x - 16, y), (x + 16, y), (x, y + 16)])
 
 
+def _draw_fish_button(target, font, hover):
+    _panel(target, FISH_RECT, (70, 50, 20, 240) if hover else (10, 10, 25, 210),
+           ACCENT if hover else SLOT_BORDER, 4, 18)
+    y = FISH_RECT.centery - font.get_linesize()
+    for k, text in enumerate(FISH_LABEL):
+        label = font.render(text, FONT_ANTIALIAS, ACCENT if hover or k else TEXT_COLOR)
+        target.blit(label, label.get_rect(midtop=(FISH_RECT.centerx, y + k * (font.get_linesize() + 8))))
+
+
+def _draw_map_button(target, font, hover):
+    draw_map_button(target, MAP_RECT, hover)
+
+
 def run_alchemy(items=None):
-    """執行小遊戲（配對 → 華容道）。氫化鋁鋰推出出口回傳 True；時間到回傳 False。"""
-    missing = [n for n in ALL_ITEMS if items and n not in items]
-    if missing:                       # 缺物品會無法配對而卡關，所以一律補齊
-        print(f"[alchemy_scene] 注意：物品欄缺少 {missing}，已自動補上")
+    """執行小遊戲（配對 → 華容道）。氫化鋁鋰推出出口回傳 True；時間到回傳 False；
+    玩家按「回成功湖釣魚」回傳 "fish"；按右下角「大地圖」回傳 "map"。
+    items：釣到的物品名稱（None = 全部都有，測試用）。"""
+    owned = set(ALL_ITEMS if items is None else items)
+    missing = [n for n in ALL_ITEMS if n not in owned]
 
     canvas = get_virtual_screen()
     clock = pygame.time.Clock()
@@ -362,7 +384,9 @@ def run_alchemy(items=None):
              for k, n in enumerate(ALL_ITEMS)}
 
     def left_count(name):
-        """物品欄裡這種物品還剩幾個（拖在手上的不算）。"""
+        """物品欄裡這種物品還剩幾個（拖在手上的不算）；沒釣到的物品是 0。"""
+        if name not in owned:
+            return 0
         return sum(t.item == name and not t.filled for t in tiles) - (dragging == name)
 
     remaining_ms = TIME_LIMIT_SEC * 1000
@@ -437,6 +461,14 @@ def run_alchemy(items=None):
                 if MANUAL_ICON_RECT.collidepoint(mouse):
                     manual_open = True
                     sfx.play("paper")
+                elif missing and not unlocked and FISH_RECT.collidepoint(mouse):
+                    sfx.stop_fisherman_sound()
+                    sfx.play("cancel")
+                    return "fish"
+                elif MAP_RECT.collidepoint(mouse):
+                    sfx.stop_fisherman_sound()
+                    sfx.play("cancel")
+                    return "map"
                 elif unlocked:
                     sliding = _block_at(board, mouse)
                     if sliding is not None:
@@ -463,6 +495,8 @@ def run_alchemy(items=None):
                             sfx.play("success")
                         else:
                             sfx.play("drop")
+                            if missing and not any(not t.filled and t.item in owned for t in tiles):
+                                toast_ms = UNLOCK_TOAST_MS            # 有的都放完了，但還缺材料
                     else:
                         returning = [dragging, mouse[0] - drag_offset[0], mouse[1] - drag_offset[1]]
                         if i is not None and tiles[i].item != dragging:       # 放到別種物品的剪影上
@@ -511,6 +545,12 @@ def run_alchemy(items=None):
         for n, r in slots.items():
             _panel(target, r, SLOT_COLOR, SLOT_BORDER, 3, 14)
             count = left_count(n)
+            if n not in owned:                                        # 沒釣到：淡淡的「？」
+                q = big_font.render("？", FONT_ANTIALIAS, (120, 120, 150))
+                target.blit(q, q.get_rect(center=r.center))
+                if r.collidepoint(mouse) and not dragging:
+                    hover_name = n
+                continue
             if count <= 0:
                 continue
             ic = icons[n]
@@ -534,6 +574,11 @@ def run_alchemy(items=None):
 
         _draw_manual_icon(target, font,
                           not dragging and not manual_open and MANUAL_ICON_RECT.collidepoint(mouse))
+        if missing and not unlocked:
+            _draw_fish_button(target, font, not dragging and not manual_open and FISH_RECT.collidepoint(mouse))
+        if success_ms is None:
+            _draw_map_button(target, font, not dragging and sliding is None and not manual_open
+                             and MAP_RECT.collidepoint(mouse))
         _draw_timer(target, big_font, font, remaining_ms)
 
         # 下方提示
@@ -544,7 +589,7 @@ def run_alchemy(items=None):
             target.blit(ok, okr)
         else:
             if toast_ms:
-                text, color = UNLOCK_TOAST, ACCENT
+                text, color = (UNLOCK_TOAST, ACCENT) if unlocked else (MISSING_TOAST, WARN_COLOR)
             elif unlocked:
                 text, color = "拖曳或點擊方塊，把氫化鋁鋰推出底部出口", HINT_COLOR
             else:
@@ -555,7 +600,8 @@ def run_alchemy(items=None):
             target.blit(hint, hr)
 
         if hover_name:
-            label = font.render(hover_name, FONT_ANTIALIAS, TEXT_COLOR)
+            label = font.render(hover_name if hover_name in owned else "？？？（還沒釣到）",
+                                FONT_ANTIALIAS, TEXT_COLOR)
             lr = label.get_rect(midtop=(slots[hover_name].centerx, slots[hover_name].bottom + 8))
             _panel(target, lr.inflate(24, 8), (0, 0, 0, 220), SLOT_BORDER, 2, 8)
             target.blit(label, lr)
@@ -576,11 +622,38 @@ def run_alchemy(items=None):
         pygame.display.flip()
 
 
-def play_alchemy_chapter(items=None):
-    """化學館整章：劇情 → 小遊戲 → 依結果播放結局。成功回傳 True。"""
+def play_alchemy_chapter(items=None, on_items_changed=None):
+    """化學館整章：劇情 → 小遊戲 → 依結果播放結局。成功回傳 True。
+    缺材料時可以回成功湖補釣；補釣後呼叫 on_items_changed(新的物品名稱 list)（main.py 用來存檔）。"""
+    from scenes.campus_map import walk_to
+    from scenes import fishing_scene
+    from scenes.fishing_scene import play_fishing
+
+    def campus(start, first, objective=None):
+        """校園大地圖：化學館、湖畔碼頭都能進（first 是主要目的地，箭頭兩邊都有）。
+        走進湖畔碼頭 → 補釣（已有的物品不會再釣到）→ 回到大地圖；走進化學館才結束。"""
+        nonlocal items
+        order = [first] + [d for d in ("化學館", "湖畔碼頭") if d != first]
+        while walk_to(order, start=start, objective=objective) == "湖畔碼頭":
+            music.play("lake")
+            items = [it["name"] for it in play_fishing(show_instructions=False, owned=items)]
+            if on_items_changed:
+                on_items_changed(items)
+            if fishing_scene.last_fished_out:            # 補釣到全部釣完後又釣一次 → 離散數學老師
+                play_dialogue("fishing_quit")
+            start, order, objective = "湖畔碼頭", ["化學館", "湖畔碼頭"], "帶著材料回化學館"
+        music.play("lab")
+
     play_dialogue("alchemy_find_clue")
+    campus("湖畔碼頭", "化學館")                    # 校園地圖：從成功湖走到化學館（也可以回去再釣）
+    play_dialogue("alchemy_enter")
     play_dialogue("alchemy_device", events={"show_manual": show_manual})
-    if run_alchemy(items):
+    while (result := run_alchemy(items)) in ("fish", "map"):
+        if result == "fish":
+            campus("化學館", "湖畔碼頭", "回成功湖補釣材料")
+        else:
+            campus("化學館", "化學館", "前往成功湖補釣，或回到化學館")
+    if result:
         sfx.stop_fisherman_sound()
         play_dialogue("alchemy_succeed")
         play_dialogue("ending_succeed")

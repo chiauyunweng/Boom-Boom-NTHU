@@ -1,0 +1,52 @@
+{
+  "dialogue_id": "fishing_arrive",
+  "original_id": "go_fishing",
+  "bg": "bg_dlg_go_fishing",
+  "bgm": "campus",
+  "characters": [
+    "short_and_square"
+  ],
+  "lines": [
+    {
+      "speaker": "牛排",
+      "speaker_id": "steak",
+      "text": "到了！接下來就靠你自己了！",
+      "characters": [
+        "short_and_square",
+        "steak"
+      ]
+    },
+    {
+      "speaker": "巧巧",
+      "speaker_id": "choco",
+      "text": "祝你好運！汪！",
+      "characters": [
+        "short_and_square",
+        "choco"
+      ]
+    },
+    {
+      "speaker": "矮為方",
+      "speaker_id": "short_and_square",
+      "text": "這裡真的有我要找的東西嗎？"
+    },
+    {
+      "speaker": "",
+      "speaker_id": null,
+      "text": "（湖面突然泛起奇異的光芒。）",
+      "sfx": "sparkle",
+      "bgm": "lake"
+    },
+    {
+      "speaker": "矮為方",
+      "speaker_id": "short_and_square",
+      "text": "嗯？這是什麼？釣竿？"
+    },
+    {
+      "speaker": "",
+      "speaker_id": null,
+      "text": "（開始釣魚。）"
+    }
+  ],
+  "note": "走完校園地圖（scenes/campus_map.py，抵達湖畔碼頭）後接著播"
+}

@@ -3,10 +3,11 @@ import pygame
 import achievements
 from scenes.dialogue_scene import init_display, play_dialogue
 from scenes.alchemy_scene import play_alchemy_chapter
+from scenes.campus_map import walk_to
 from scenes.fishing_scene import ITEMS as FISHING_ITEMS, play_fishing
 from scenes.exam_scene import play_exam_chapter
 from scenes.title_scene import run_ending, run_title
-from scenes import progress, savegame, sfx
+from scenes import fishing_scene, progress, savegame, sfx
 
 
 def play_game(start_chapter="opening", inventory_names=None, exam_fails=0):
@@ -30,19 +31,27 @@ def play_game(start_chapter="opening", inventory_names=None, exam_fails=0):
     if item is None:
       return play_tle_ending()
 
+  # 釣魚：考完從劉炯朗館出發，巧巧和牛排帶路走到成功湖（校園地圖）
+  #   不用釣完全部物品也可以離開；材料不夠的話，化學館裡可以再回來補釣
   if chapter <= 2:
     savegame.save("fishing")
     progress.set_current("fishing")
     play_dialogue("dialogues/fishing_intro.json")
-    inventory = play_fishing()                                    # 釣完所有物品、且最後一次成功才返回
+    walk_to("湖畔碼頭", start="劉炯朗館", companions=True)
+    play_dialogue("dialogues/fishing_arrive.json")
+    inventory = play_fishing()                                    # 釣完全部、或按「大地圖」返回（之後在大地圖上可以去化學館或回湖畔碼頭）
     inventory_names = [item["name"] for item in inventory]
-    play_dialogue("dialogues/fishing_quit.json")
+    if fishing_scene.last_fished_out:                             # 全部釣完後又釣一次 → 離散數學老師
+      play_dialogue("dialogues/fishing_quit.json")
+    else:                                                         # 按「大地圖」提早離開
+      play_dialogue("dialogues/fishing_leave.json")
 
   # 化學館 + 結局：find_clue → device → 剪影配對 → 華容道（限時 3 分鐘）
   #   成功 → alchemy_succeed → ending_succeed；時間到 → alchemy_failed
   savegame.save("alchemy", inventory_names)
   progress.set_current("alchemy")
-  success = play_alchemy_chapter(inventory_names)
+  success = play_alchemy_chapter(inventory_names,
+                                 on_items_changed=lambda names: savegame.save("alchemy", names))
   if success:
     savegame.mark_completed("alchemy", "ending_succeed")
     savegame.clear()                                              # 成功結局：這一輪結束
