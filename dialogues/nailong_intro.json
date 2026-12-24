@@ -1,0 +1,26 @@
+{
+  "dialogue_id": "nailong_intro",
+  "note": "（大草坪彩蛋：在校園大地圖的大草坪音符上按 E 觸發，播完進入音遊 scenes/rhythm_game.py）",
+  "bg": "bg_dlg_go_fishing",
+  "bgm": "none",
+  "characters": [
+    "short_and_square"
+  ],
+  "lines": [
+    {
+      "speaker": "矮為方",
+      "speaker_id": "short_and_square",
+      "text": "你有沒有聽到甚麼聲音"
+    },
+    {
+      "speaker": "？？？",
+      "speaker_id": null,
+      "text": "我是奶龍"
+    },
+    {
+      "speaker": "？？？",
+      "speaker_id": null,
+      "text": "我才是奶龍"
+    }
+  ]
+}

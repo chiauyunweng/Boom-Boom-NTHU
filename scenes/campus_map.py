@@ -15,6 +15,8 @@
 
 操作：方向鍵／WASD 移動、Shift 跑步、E（或空白鍵、Enter）進門；也可以按住滑鼠，往游標方向走。
 不是目標的門口不能進去，也沒有提示；巧巧和牛排帶路時在別的門口按 E，牛排會提醒方向。
+大草坪上有一個跳動的音符（NAILONG_SPOT）：走近按 E（或點它）→ 彩蛋「我才是奶龍」對話＋音遊（scenes/rhythm_game.py），
+玩完回到地圖原地。
 """
 import json
 import math
@@ -103,6 +105,12 @@ FILM_PICK_TEXT = "按 E 撿起底片碎片（也可以點它）"
 FILM_GOT_TEXT = "獲得底片碎片（{n}/16）"
 FILM_OBJECTIVE = "找齊散落的底片碎片（{n}/16）"
 FILM_OBJECTIVE_DONE = "拼好底片，看看上面是哪裡"
+
+# 大草坪彩蛋「我才是奶龍」（scenes/rhythm_game.py）
+NAILONG_SPOT = (605, 350)         # 大草坪中間偏下（地圖座標；館名「大草坪」在 y=298，避開它）
+NAILONG_RADIUS = 22               # 離多近可以按 E
+NAILONG_PROMPT = "按 E 聽聽看是什麼聲音（也可以點音符）"
+NAILONG_COLOR = (255, 214, 90)
 
 # 每個目標的任務說明
 OBJECTIVES = {
@@ -340,7 +348,8 @@ class CampusMap:
         self.film = film                      # 顯示／撿底片碎片、左下角「底片」按鈕
         self.film_main = None                 # 主要那疊在地上的位置（只有帶路時）
         self.near_piece = None
-        self.pending = []                     # 要在地圖迴圈裡處理的事：("dialogue", 名稱) / ("puzzle",)
+        self.near_nailong = False             # 站在大草坪的音符旁邊
+        self.pending = []                     # 要在地圖迴圈裡處理的事：("dialogue", 名稱) / ("puzzle",) / ("nailong",)
         if isinstance(start, (tuple, list)):
             sx, sy = start
         else:
@@ -465,6 +474,9 @@ class CampusMap:
         if self.near_piece is not None:
             self.pick_piece()
             return
+        if self.near_nailong:
+            self.pending.append(("nailong",))
+            return
         if not self.near:
             return
         name = self.near["name"]
@@ -551,6 +563,7 @@ class CampusMap:
                 break
             if name != "main" and dist < FILM_PICK_RADIUS:
                 self.near_piece = name
+        self.near_nailong = math.hypot(NAILONG_SPOT[0] - self.hero.x, NAILONG_SPOT[1] - self.hero.y) < NAILONG_RADIUS
         self.near = min(
             (d for d in self.m["doors"].values()
              if math.hypot(d["x"] - self.hero.x, d["y"] - self.hero.y) < DOOR_RADIUS),
@@ -584,6 +597,7 @@ class CampusMap:
             img = _char_sprite(name, DOG_H * ZOOM, flip=(name == "choco" and ddx > 0))
             fbob = 1 if self.guide_moving and int(self.time * 10 + i * 3) % 2 else 0
             actors.append((fy, lambda s, img=img, fx=fx, fy=fy, b=fbob: self._draw_actor(s, img, fx, fy, b)))
+        actors.append((NAILONG_SPOT[1], self._draw_nailong))   # 大草坪的音符跟角色一起依腳底 y 排前後
         return sorted(actors, key=lambda a: a[0])
 
     def draw(self, canvas):
@@ -634,6 +648,37 @@ class CampusMap:
                                  (sx + math.cos(a) * L, cy + math.sin(a) * L), 3)
             canvas.blit(img, rect)
 
+    def _nailong_rect(self):
+        sx, sy = self._to_screen(*NAILONG_SPOT)
+        bob = math.sin(self.time * 4) * 8
+        r = pygame.Rect(0, 0, 64, 84)
+        r.midbottom = (sx, sy - 10 + bob)
+        return r
+
+    def nailong_at_screen(self, pos):
+        """滑鼠點到大草坪的音符（要站在旁邊才算）。"""
+        return self.near_nailong and self._nailong_rect().inflate(40, 40).collidepoint(pos)
+
+    def _draw_nailong(self, canvas):
+        """大草坪上一跳一跳、會發光的黃色音符。"""
+        r = self._nailong_rect()
+        if not canvas.get_rect().colliderect(r.inflate(200, 200)):
+            return
+        glow = 0.5 + 0.5 * math.sin(self.time * 5)
+        rad = int(56 + 14 * glow)
+        halo = pygame.Surface((rad * 2, rad * 2), pygame.SRCALPHA)
+        pygame.draw.circle(halo, (*NAILONG_COLOR, int(50 + 60 * glow)), (rad, rad), rad)
+        canvas.blit(halo, (r.centerx - rad, r.centery - rad))
+        head = pygame.Rect(0, 0, 40, 30)                         # 八分音符：符頭、符桿、符尾
+        head.bottomleft = (r.x + 2, r.bottom)
+        stem = pygame.Rect(head.right - 7, r.y, 7, r.h - 14)
+        for color, grow in ((OUTLINE, 5), (NAILONG_COLOR, 0)):
+            pygame.draw.ellipse(canvas, color, head.inflate(grow * 2, grow * 2))
+            pygame.draw.rect(canvas, color, stem.inflate(grow * 2, grow * 2))
+            flag = [(stem.right, stem.y), (stem.right + 26 + grow, stem.y + 22), (stem.right + 18 + grow, stem.y + 46),
+                    (stem.right + 6, stem.y + 30)]
+            pygame.draw.polygon(canvas, color, flag)
+
     def _to_screen(self, x, y):
         cx, cy = self._cam_px()
         return x * ZOOM - cx, y * ZOOM - cy
@@ -676,6 +721,8 @@ class CampusMap:
             text, color = self.say_text, TEXT
         elif self.near_piece is not None:
             text, color = FILM_PICK_TEXT, ACCENT
+        elif self.near_nailong:
+            text, color = NAILONG_PROMPT, ACCENT
         elif self.near and self.near["name"] in self.targets:     # 只有目的地的門口才有提示
             text, color = f"按 E 進入{self.near['name']}", ACCENT
         if text:
@@ -730,6 +777,9 @@ def _run_pending(scene):
             play_dialogue(item[1], events={"show_film": fp.show_acquired})
         elif item[0] == "puzzle" and fp.run_film_view():
             scene.entered, scene.done = FILM_SOLVED, True
+        elif item[0] == "nailong":
+            from scenes.rhythm_game import play_nailong_event
+            play_nailong_event()
         music.play(BGM)
         pygame.key.stop_text_input()
         pygame.event.clear()
@@ -778,6 +828,8 @@ def walk_to(target, start=None, companions=False, objective=None, screen=None, f
                     pointer = None
                 elif pos and scene.piece_at_screen(pos) is not None:
                     scene.pick_piece()                    # 點靠近的碎片：撿起來，不走過去
+                elif pos and scene.nailong_at_screen(pos):
+                    scene.pending.append(("nailong",))
                 else:
                     pointer = pos
             elif event.type == pygame.MOUSEMOTION:
