@@ -4,7 +4,14 @@
     alchemy_find_clue → alchemy_device（看說明書）→ 小遊戲（全程共用 3 分鐘倒數）
         第一階段：物品欄 → 拖到剪影上配對（放錯就彈回物品欄，不扣時間）
         第二階段：全部配對完成後棋盤解鎖，拖曳方塊滑動（規則在 scenes/klotski.py）
-        氫化鋁鋰推出底部出口 → alchemy_succeed → ending_succeed
+                  6x6 正方形棋盤（Unblock Me 風格）：橫的方塊只能左右滑、直的只能上下滑，
+                  紅色的 2x1「氫化鋁鋰」往右推出右側第 3 列的出口就過關
+                  盤面每次進關用 klotski.pick_level() 從 LEVELS 隨機抽一組（不會連續兩次同一組）；
+                  第一階段的剪影和第二階段的方塊是同一個 board；棋盤左邊的 Reset 會還原成這次抽到的初始盤面
+                  （倒數照跑、已填裝的物品不用重放）
+                  卡住時（剩 HINT_ALWAYS_SEC 秒以內，或 HINT_IDLE_SEC 秒沒動）會用箭頭提示最佳下一步：
+                  klotski.Solver 在背景（每幀幾毫秒）算出每個盤面離出口幾步，玩家亂推也會跟著最新盤面更新
+        氫化鋁鋰推出右側出口 → alchemy_succeed → ending_succeed
         時間到                → alchemy_failed
     沒釣到的物品在物品欄是空的，無法填裝；這時棋盤左邊有「回成功湖釣魚」按鈕：
         走校園地圖到成功湖 → 補釣（已有的物品不會再釣到）→ 走回化學館 → 小遊戲重新開始（倒數重算）
@@ -13,6 +20,7 @@
     from scenes.alchemy_scene import play_alchemy_chapter, run_alchemy
     play_alchemy_chapter(caught_items)   # caught_items：釣魚關卡得到的物品名稱 list
 """
+import math
 import sys
 
 import pygame
@@ -20,7 +28,7 @@ import pygame
 import achievements
 from scenes import music, sfx
 from scenes.campus_map import draw_map_button, map_button_rect
-from scenes.klotski import COLS, DIRS, EXIT_COL, ROWS, Board
+from scenes.klotski import COLS, DIRS, EXIT_ROW, ROWS, TARGET, Board, Solver, pick_level
 from scenes.dialogue_scene import (
     ASSET_DIR, FONT_ANTIALIAS, SCREEN_H, SCREEN_W, _make_font, _present, _wrap,
     get_virtual_screen, get_virtual_snapshot, handle_window_event, init_display,
@@ -41,7 +49,7 @@ MANUAL_TEXT = (
     "二、取出核心\n"
     "全部填裝完成後，裝置會解除鎖定。\n"
     "拖曳方塊滑向空格，替「氫化鋁鋰」清出一條路，\n"
-    "再把它從底部中央的出口推出去。\n"
+    "再把它從右側的出口推出去。\n"
     "\n"
     "※ 裝置啟動後限時三分鐘，逾時將通報駐警隊。"
 )
@@ -60,14 +68,17 @@ ITEM_IMAGES = {
 }
 ALL_ITEMS = list(ITEM_IMAGES)
 
-# 棋盤方塊（klotski.LAYOUT 的字母）→ 物品；同一種物品可以對應好幾塊
-BLOCK_ITEMS = {
-    "T": "氫化鋁鋰",                                        # 2x2 目標
-    "h": "高姐姐的腳踏車",                                  # 橫長
-    "a": "學生腐爛的夢想", "d": "學生腐爛的夢想",           # 直長
-    "b": "漁父的包包", "c": "漁父的包包",
-    "w": "DYY的銅板", "x": "DYY的銅板", "y": "DYY的銅板", "z": "DYY的銅板",   # 1x1
-}
+# 棋盤方塊 → 物品（盤面是隨機抽的，所以看方向不看字母）：目標是氫化鋁鋰；
+# 其他橫的方塊由左上到右下輪流配腳踏車／銅板，直的輪流配夢想／包包
+TARGET_ITEM = "氫化鋁鋰"                                    # 2x1 紅色目標
+HORIZONTAL_ITEMS = ["高姐姐的腳踏車", "DYY的銅板"]
+VERTICAL_ITEMS = ["學生腐爛的夢想", "漁父的包包"]
+
+# 華容道提示：剩這麼多秒以內一直顯示；在那之前，超過 HINT_IDLE_SEC 秒沒移動方塊也會顯示（動了就收起來）
+HINT_ALWAYS_SEC = 120
+HINT_IDLE_SEC = 25
+HINT_COLOR_ARROW = (255, 225, 90)
+SOLVER_BUDGET_MS = 3                                       # 求解器每幀最多算幾毫秒
 
 BG_NAME = "bg_dlg_go_alchemy.png"
 
@@ -77,11 +88,11 @@ SLOT_TOP = 40
 ICON_PAD = 14                 # 圖示與格子邊緣的距離
 DRAG_SIZE = 150               # 拖曳中的物品顯示大小
 
-CELL = 144                    # 棋盤每格大小
+CELL = 120                    # 棋盤每格大小（6x6 → 720x720 正方形）
 FRAME_W = 20                  # 木框粗細
 BOARD_RECT = pygame.Rect(0, 244, COLS * CELL, ROWS * CELL)
 BOARD_RECT.centerx = SCREEN_W // 2
-EXIT_RECT = pygame.Rect(BOARD_RECT.left + EXIT_COL * CELL, BOARD_RECT.bottom, 2 * CELL, FRAME_W)
+EXIT_RECT = pygame.Rect(BOARD_RECT.right, BOARD_RECT.top + EXIT_ROW * CELL, FRAME_W, CELL)   # 右側第 3 列的缺口
 BLOCK_GAP = 4                 # 方塊四周的縫隙
 BLOCK_PAD = 12                # 圖示與方塊邊緣的距離
 CLICK_SLOP = 10               # 按下到放開移動不到這個距離就算「點擊」
@@ -95,6 +106,9 @@ FISH_RECT = pygame.Rect(0, 0, 300, 150)           # 棋盤左側「回成功湖�
 FISH_RECT.midright = (BOARD_RECT.left - 90, BOARD_RECT.centery)
 FISH_LABEL = ("材料不夠？", "回成功湖釣魚")
 MISSING_TOAST = "材料不夠！回成功湖再釣一些吧"
+RESET_RECT = pygame.Rect(0, 0, 240, 100)          # 棋盤左側「Reset」（第二階段才出現，跟釣魚按鈕同一位置）
+RESET_RECT.midright = FISH_RECT.midright
+RESET_LABEL = ("Reset", "盤面重來")
 MAP_RECT = map_button_rect("bottomright")   # 右下角紅色圖釘按鈕「大地圖」（右上角是倒數）
 
 TEXT_COLOR = (255, 255, 255)
@@ -109,7 +123,7 @@ FRAME_EDGE = (62, 36, 18)
 BOARD_COLOR = (38, 26, 20)
 LOCKED_FILL, LOCKED_EDGE = (118, 112, 116), (74, 68, 76)        # 還沒配對（剪影）
 BLOCK_FILL, BLOCK_EDGE = (240, 224, 186), (150, 108, 62)        # 已配對
-TARGET_FILL, TARGET_EDGE = (255, 214, 120), (196, 120, 30)      # 氫化鋁鋰
+TARGET_FILL, TARGET_EDGE = (226, 72, 60), (130, 24, 18)         # 氫化鋁鋰（紅色目標）
 # --------------------------------------------
 
 
@@ -251,12 +265,12 @@ def show_manual():
 class _Tile:
     """棋盤上一塊方塊的畫面狀態（格子位置在 board.blocks 裡）。"""
 
-    def __init__(self, block, img):
-        self.item = BLOCK_ITEMS[block.key]
+    def __init__(self, block, item, img):
+        self.item = item
         self.filled = False
         size = (block.w * CELL - 2 * BLOCK_GAP, block.h * CELL - 2 * BLOCK_GAP)
         icon = _fit(img, size[0] - 2 * BLOCK_PAD, size[1] - 2 * BLOCK_PAD)
-        colors = (TARGET_FILL, TARGET_EDGE) if block.w == block.h == 2 else (BLOCK_FILL, BLOCK_EDGE)
+        colors = (TARGET_FILL, TARGET_EDGE) if block.key == TARGET else (BLOCK_FILL, BLOCK_EDGE)
         self.locked_surf = self._render(size, _silhouette(icon), LOCKED_FILL, LOCKED_EDGE)
         self.filled_surf = self._render(size, icon, *colors)
         self.pos = [float(v) for v in _cell_pos(block)]      # 目前畫在哪裡（左上角，會平滑追上目標）
@@ -285,6 +299,55 @@ def _cell_pos(block):
 
 def _block_rect(block):
     return pygame.Rect(*_cell_pos(block), block.w * CELL, block.h * CELL)
+
+
+def _block_items(board):
+    """每塊方塊配哪種物品（目標固定；其他依方向輪流）。"""
+    order = sorted(range(len(board.blocks)), key=lambda i: (board.blocks[i].row, board.blocks[i].col))
+    used = {True: 0, False: 0}
+    items = [None] * len(board.blocks)
+    for i in order:
+        b = board.blocks[i]
+        if b.key == TARGET:
+            items[i] = TARGET_ITEM
+            continue
+        choices = HORIZONTAL_ITEMS if b.horizontal else VERTICAL_ITEMS
+        items[i] = choices[used[b.horizontal] % len(choices)]
+        used[b.horizontal] += 1
+    return items
+
+
+def _board_key(board):
+    return tuple((b.col, b.row) for b in board.blocks) + (board.escaped,)
+
+
+def _draw_hint(target, board, hint, t):
+    """提示下一步：該動的方塊外框閃爍，上面一個半透明箭頭往要滑的方向來回移動，目的地畫虛框。"""
+    i, d = hint
+    r = _block_rect(board.blocks[i])
+    pulse = 0.5 + 0.5 * math.sin(t * 6)
+    dest = r.move(d[0] * CELL, d[1] * CELL)
+    ghost = pygame.Surface(dest.size, pygame.SRCALPHA)
+    pygame.draw.rect(ghost, (*HINT_COLOR_ARROW, 50), ghost.get_rect(), border_radius=16)
+    pygame.draw.rect(ghost, (*HINT_COLOR_ARROW, 150), ghost.get_rect(), 4, border_radius=16)
+    target.blit(ghost, dest)
+    pygame.draw.rect(target, HINT_COLOR_ARROW, r.inflate(6, 6), 4 + int(3 * pulse), 18)
+    # 箭頭：沿方向從方塊中心滑出去再回來（0 → 0.45 格）
+    slide = (t * 1.6) % 1.0
+    L = 70
+    cx = r.centerx + d[0] * CELL * 0.45 * slide
+    cy = r.centery + d[1] * CELL * 0.45 * slide
+    px, py = -d[1], d[0]                                  # 垂直方向
+    pts = [(cx + d[0] * L, cy + d[1] * L),
+           (cx + px * 46, cy + py * 46), (cx + px * 18, cy + py * 18),
+           (cx + px * 18 - d[0] * L, cy + py * 18 - d[1] * L),
+           (cx - px * 18 - d[0] * L, cy - py * 18 - d[1] * L),
+           (cx - px * 18, cy - py * 18), (cx - px * 46, cy - py * 46)]
+    layer = pygame.Surface((SCREEN_W, SCREEN_H), pygame.SRCALPHA)
+    alpha = int(230 * (1 - slide * 0.6))
+    pygame.draw.polygon(layer, (60, 40, 10, alpha), [(x + 3, y + 4) for x, y in pts])
+    pygame.draw.polygon(layer, (*HINT_COLOR_ARROW, alpha), pts)
+    target.blit(layer, (0, 0))
 
 
 def _block_at(board, pos):
@@ -329,19 +392,19 @@ def _click_block(board, i, pos):
 
 
 def _draw_board(target, highlight_exit):
-    """木框棋盤；底部中央留出口。"""
+    """木框正方形棋盤；右側第 3 列留出口（缺口＋往右的箭頭）。"""
     outer = BOARD_RECT.inflate(2 * FRAME_W, 2 * FRAME_W)
     pygame.draw.rect(target, FRAME_COLOR, outer, border_radius=12)
     pygame.draw.rect(target, FRAME_EDGE, outer, 4, border_radius=12)
     pygame.draw.rect(target, BOARD_COLOR, BOARD_RECT)
     pygame.draw.rect(target, BOARD_COLOR, EXIT_RECT)
-    for x in (EXIT_RECT.left - 4, EXIT_RECT.right):
-        pygame.draw.rect(target, FRAME_EDGE, (x, EXIT_RECT.top, 4, FRAME_W))
+    for y in (EXIT_RECT.top - 4, EXIT_RECT.bottom):
+        pygame.draw.rect(target, FRAME_EDGE, (EXIT_RECT.x, y, FRAME_W, 4))
     color = ACCENT if highlight_exit else (150, 125, 95)
-    y = EXIT_RECT.bottom + 8
-    for k in (-1, 0, 1):                                      # 出口箭頭
-        x = EXIT_RECT.centerx + k * 60
-        pygame.draw.polygon(target, color, [(x - 16, y), (x + 16, y), (x, y + 16)])
+    x = EXIT_RECT.right + 10
+    for k in (-1, 0, 1):                                      # 出口箭頭（往右）
+        y = EXIT_RECT.centery + k * 36
+        pygame.draw.polygon(target, color, [(x, y - 14), (x, y + 14), (x + 16, y)])
 
 
 def _draw_fish_button(target, font, hover):
@@ -351,6 +414,15 @@ def _draw_fish_button(target, font, hover):
     for k, text in enumerate(FISH_LABEL):
         label = font.render(text, FONT_ANTIALIAS, ACCENT if hover or k else TEXT_COLOR)
         target.blit(label, label.get_rect(midtop=(FISH_RECT.centerx, y + k * (font.get_linesize() + 8))))
+
+
+def _draw_reset_button(target, font, hover):
+    _panel(target, RESET_RECT, (70, 50, 20, 240) if hover else (10, 10, 25, 210),
+           ACCENT if hover else SLOT_BORDER, 4, 18)
+    y = RESET_RECT.centery - font.get_linesize()
+    for k, text in enumerate(RESET_LABEL):
+        label = font.render(text, FONT_ANTIALIAS, ACCENT if hover or not k else HINT_COLOR)
+        target.blit(label, label.get_rect(midtop=(RESET_RECT.centerx, y + k * (font.get_linesize() + 8))))
 
 
 def _draw_map_button(target, font, hover):
@@ -374,8 +446,14 @@ def run_alchemy(items=None):
     icons = {n: _fit(img, SLOT_SIZE - 2 * ICON_PAD, SLOT_SIZE - 2 * ICON_PAD) for n, img in images.items()}
     drag_icons = {n: _fit(img, DRAG_SIZE, DRAG_SIZE) for n, img in images.items()}
 
-    board = Board()
-    tiles = [_Tile(b, images[BLOCK_ITEMS[b.key]]) for b in board.blocks]
+    level_index, level = pick_level()         # 每次進關（含重試、從主畫面重來）都重抽，不會連續同一組
+    print(f"[alchemy_scene] 盤面 level_index = {level_index}（{level['name']}，最少 {level['min_moves']} 步）")
+    board = Board(level["rows"])              # 第一階段的剪影、第二階段的方塊都是這一個 board
+    tiles = [_Tile(b, item, images[item]) for b, item in zip(board.blocks, _block_items(board))]
+    solver = Solver.for_board(board)         # 同一組盤面只算一次（重玩、Reset 都直接用）
+    idle_ms = 0                              # 第二階段多久沒移動方塊
+    last_key = _board_key(board)
+    next_move, hint_key = None, None         # 目前提示的最佳下一步 (方塊, 方向)，以及它是算哪個盤面的
 
     # 上方物品欄：置中排成一排
     row_w = len(ALL_ITEMS) * SLOT_SIZE + (len(ALL_ITEMS) - 1) * SLOT_GAP
@@ -469,6 +547,13 @@ def run_alchemy(items=None):
                     sfx.stop_fisherman_sound()
                     sfx.play("cancel")
                     return "map"
+                elif unlocked and success_ms is None and RESET_RECT.collidepoint(mouse):
+                    # 棋盤瞬間回到第二階段的初始盤面；倒數不重算、已填裝的物品保持完成
+                    board = Board(level["rows"])
+                    for b, t in zip(board.blocks, tiles):
+                        t.pos = [float(v) for v in _cell_pos(b)]
+                    sliding = None
+                    sfx.play("slide")
                 elif unlocked:
                     sliding = _block_at(board, mouse)
                     if sliding is not None:
@@ -521,10 +606,26 @@ def run_alchemy(items=None):
                 sfx.stop_fisherman_sound()
                 sfx.play("success")
 
+        # ---------------- 提示（背景求解＋閒置計時） ----------------
+        if not solver.done:
+            solver.step(SOLVER_BUDGET_MS)
+        key = _board_key(board)
+        if key != last_key:
+            last_key, idle_ms = key, 0
+        elif unlocked and success_ms is None:
+            idle_ms += dt
+        show_hint = (unlocked and success_ms is None and sliding is None and not manual_open
+                     and (remaining_ms <= HINT_ALWAYS_SEC * 1000 or idle_ms >= HINT_IDLE_SEC * 1000))
+        if show_hint and hint_key != key:
+            next_move = solver.next_move(board)               # 求解器還沒算完時是 None，算完下一幀就有
+            hint_key = key if next_move is not None else None
+        if not show_hint:
+            hint_key = None
+
         # ---------------- 動畫 ----------------
         for i, (b, t) in enumerate(zip(board.blocks, tiles)):
-            if board.escaped and BLOCK_ITEMS[b.key] == "氫化鋁鋰":
-                t.pos[1] += 0.9 * dt                          # 推出出口：一路滑出畫面
+            if board.escaped and t.item == TARGET_ITEM:
+                t.pos[0] += 0.9 * dt                          # 推出右側出口：一路滑出畫面
             else:
                 t.follow(slide_pos if i == sliding else _cell_pos(b), dt)
         if returning:
@@ -567,6 +668,8 @@ def run_alchemy(items=None):
         _draw_board(target, unlocked)
         for t in tiles:
             t.draw(target)
+        if show_hint and next_move is not None and hint_key == key:
+            _draw_hint(target, board, next_move, pygame.time.get_ticks() / 1000)
         if dragging:
             i = _block_at(board, mouse)
             if i is not None and not tiles[i].filled:
@@ -574,6 +677,8 @@ def run_alchemy(items=None):
 
         _draw_manual_icon(target, font,
                           not dragging and not manual_open and MANUAL_ICON_RECT.collidepoint(mouse))
+        if unlocked and success_ms is None:
+            _draw_reset_button(target, font, sliding is None and not manual_open and RESET_RECT.collidepoint(mouse))
         if missing and not unlocked:
             _draw_fish_button(target, font, not dragging and not manual_open and FISH_RECT.collidepoint(mouse))
         if success_ms is None:
@@ -590,8 +695,10 @@ def run_alchemy(items=None):
         else:
             if toast_ms:
                 text, color = (UNLOCK_TOAST, ACCENT) if unlocked else (MISSING_TOAST, WARN_COLOR)
+            elif unlocked and show_hint and next_move is not None and hint_key == key:
+                text, color = f"提示：照箭頭推一格（最少還要 {solver.steps_left(board)} 步）", HINT_COLOR_ARROW
             elif unlocked:
-                text, color = "拖曳或點擊方塊，把氫化鋁鋰推出底部出口", HINT_COLOR
+                text, color = "拖曳或點擊方塊，把紅色的氫化鋁鋰推出右側出口", HINT_COLOR
             else:
                 text, color = "將物品拖曳到形狀相符的剪影上（點擊說明書可閱讀）", HINT_COLOR
             hint = font.render(text, FONT_ANTIALIAS, color)
