@@ -10,17 +10,25 @@
     check_solution  check_solution(code) → 是否修好（真的跑全部測資；多餘空白、換行、不同寫法都不影響）
     solution_code   一個能過的寫法（只給開發者對照，遊戲裡不會顯示）
 
-判題是真的把玩家的程式拿來跑，所以任何正確寫法都會過；比對輸出時忽略行尾空白與結尾空行。
+判題是真的把玩家的程式拿來跑（在 oj_sandbox 的受限子行程裡，有時限），比對的是輸出，
+不是程式碼長得像不像模板：把模板全刪掉重寫（例如改用 reversed()）也會過。
+比對輸出時忽略行尾空白、開頭與結尾的空行。
+判定：語法錯 Compile Error、超時 Time Limit Exceeded、全對 All Accepted、
+     有執行錯誤 Runtime Error、其他 Not Accepted (通過數/10)。
 
 用法：
     from scenes import oj_judge
     p = random.choice(oj_judge.PROBLEMS)
     oj_judge.judge(code, p)   # {"verdict": "AC", "passed": 10, "total": 10, "label": "All Accepted (10/10)"}
+    job = oj_judge.Job(code, p); job.done(); job.result   # 背景判題，不卡畫面
     p["check_solution"](code) # True / False
 """
-import io
+import json
 import random
+import subprocess
 import sys
+import threading
+from pathlib import Path
 
 
 def caesar(text, shift):
@@ -186,7 +194,8 @@ print(original)
     },
 ]
 
-STEP_LIMIT = 200_000          # 執行超過這麼多行就判 Time Limit Exceeded（防無窮迴圈卡住遊戲）
+JUDGE_TIMEOUT_S = 4.0         # 整份送出（10 筆測資）的總時限；超過就砍掉子行程、判 Time Limit Exceeded
+SANDBOX = Path(__file__).with_name("oj_sandbox.py")
 
 LABELS = {
     "CE": "Compile Error",
@@ -195,72 +204,74 @@ LABELS = {
 }
 
 
-class _StepLimit(BaseException):
-    """繼承 BaseException：玩家程式裡的 `except Exception` 攔不到。"""
-
-
-def _run_one(compiled, stdin_text):
-    """跑一筆測資，回傳 (輸出, 例外或 None)。"""
-    steps = [0]
-
-    def local(frame, event, arg):
-        if event == "line":
-            steps[0] += 1
-            if steps[0] > STEP_LIMIT:
-                raise _StepLimit
-        return local
-
-    def global_trace(frame, event, arg):
-        return local if frame.f_code.co_filename == "<submission>" else None
-
-    old_in, old_out, old_trace = sys.stdin, sys.stdout, sys.gettrace()
-    sys.stdin, sys.stdout = io.StringIO(stdin_text), io.StringIO()
-    error = None
-    try:
-        sys.settrace(global_trace)
-        exec(compiled, {"__name__": "__main__"})
-    except _StepLimit:
-        error = "TLE"
-    except SystemExit:
-        pass
-    except Exception as e:          # noqa: BLE001 — 玩家程式的任何錯誤都算 Runtime Error
-        error = e
-    finally:
-        sys.settrace(old_trace)
-        out = sys.stdout.getvalue()
-        sys.stdin, sys.stdout = old_in, old_out
-    return out, error
-
-
 def _same(out, expected):
-    """忽略行尾空白與結尾空行。"""
-    a = [ln.rstrip() for ln in out.rstrip().splitlines()]
-    b = [ln.rstrip() for ln in expected.rstrip().splitlines()]
+    """忽略行尾空白、開頭與結尾的空行。"""
+    a = [ln.rstrip() for ln in out.strip().splitlines()]
+    b = [ln.rstrip() for ln in expected.strip().splitlines()]
     return a == b
 
 
-def judge(code, problem):
-    """判題。verdict：AC / NA（部分或全錯）/ CE / RE（全錯且都是執行錯誤）/ TLE。"""
-    tests = problem["tests"]
+def _verdict(raw, tests):
+    """沙盒結果 → 判題結果。優先順序：CE > TLE > 全對 AC > 有執行錯誤 RE > 部分／全錯 NA。"""
     total = len(tests)
-    try:
-        compiled = compile(code, "<submission>", "exec")
-    except (SyntaxError, ValueError):
+    if raw.get("ce"):
         return {"verdict": "CE", "passed": 0, "total": total, "label": LABELS["CE"]}
-    passed, errors = 0, 0
-    for stdin_text, expected in tests:
-        out, error = _run_one(compiled, stdin_text)
-        if error == "TLE":
-            return {"verdict": "TLE", "passed": passed, "total": total, "label": LABELS["TLE"]}
-        if error is not None:
-            errors += 1
-        elif _same(out, expected):
-            passed += 1
+    if raw.get("tle"):
+        return {"verdict": "TLE", "passed": 0, "total": total, "label": LABELS["TLE"]}
+    results = raw.get("results") or []
+    if raw.get("crash") or len(results) != total:
+        return {"verdict": "RE", "passed": 0, "total": total, "label": LABELS["RE"]}
+    if any(err == "TLE" for _, err in results):
+        return {"verdict": "TLE", "passed": 0, "total": total, "label": LABELS["TLE"]}
+    passed = sum(err is None and _same(out, exp) for (out, err), (_, exp) in zip(results, tests))
     if passed == total:
         return {"verdict": "AC", "passed": passed, "total": total, "label": f"All Accepted ({total}/{total})"}
-    if passed == 0 and errors == total:
-        return {"verdict": "RE", "passed": 0, "total": total, "label": LABELS["RE"]}
+    if any(err == "RE" for _, err in results):
+        return {"verdict": "RE", "passed": passed, "total": total, "label": LABELS["RE"]}
     return {"verdict": "NA", "passed": passed, "total": total, "label": f"Not Accepted ({passed}/{total})"}
+
+
+def _run_sandbox(code, inputs):
+    """在獨立的 Python 子行程裡跑沙盒；開不了子行程時退回在本行程內跑（仍有行數上限）。"""
+    payload = json.dumps({"code": code, "inputs": inputs}, ensure_ascii=False).encode("utf-8")
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)       # Windows：不要跳出黑色主控台視窗
+    try:
+        proc = subprocess.run([sys.executable, "-I", str(SANDBOX)], input=payload, capture_output=True,
+                              timeout=JUDGE_TIMEOUT_S, creationflags=flags)
+    except subprocess.TimeoutExpired:
+        return {"tle": True}
+    except OSError as e:
+        print(f"[oj_judge] 無法開判題子行程，改在遊戲內執行：{e}")
+        from scenes import oj_sandbox
+        return oj_sandbox.run_tests(code, inputs)
+    try:
+        return json.loads(proc.stdout.decode("utf-8"))
+    except ValueError:                  # 子行程自己掛了（例如記憶體不足）
+        return {"crash": True}
+
+
+class Job:
+    """背景判題：送出後馬上回來，遊戲照常畫面更新；done() 為 True 後用 result 拿結果。"""
+
+    def __init__(self, code, problem):
+        self.result = None
+        tests = problem["tests"]
+        self._thread = threading.Thread(
+            target=lambda: setattr(self, "result", _verdict(_run_sandbox(code, [t[0] for t in tests]), tests)),
+            daemon=True)
+        self._thread.start()
+
+    def done(self):
+        return self.result is not None
+
+    def wait(self):
+        self._thread.join()
+        return self.result
+
+
+def judge(code, problem):
+    """同步判題（測試、check_solution 用）。verdict：AC / NA / CE / RE / TLE。"""
+    return Job(code, problem).wait()
 
 
 def _finish(p):

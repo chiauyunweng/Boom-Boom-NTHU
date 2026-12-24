@@ -50,6 +50,18 @@ ACHIEVEMENT_DEFS = [
         "description": "拖開視窗偷看桌面，結果被後面的助教抓包了！",
     },
     {
+        # 上機考 NTHU OJ：把 OJ 視窗拖到桌面的資源回收筒上放開時解鎖（nthu_oj.run_oj）
+        "id": "exam_trash",
+        "title": "上機考垃圾",
+        "description": "直接把整個上機考視窗丟進垃圾桶，太狠了！",
+    },
+    {
+        # 校園大地圖大草坪的音遊彩蛋過關時解鎖（rhythm_game.play_nailong_event）
+        "id": "real_nailong",
+        "title": "我才是奶龍",
+        "description": "在大草地擊敗了冒牌貨，證明了誰才是真正的奶龍！",
+    },
+    {
         # 舊紙地圖（一筆畫）按下「什麼是 Euler path？」時解鎖（euler_map.run_euler_map）
         "id": "discrete_math",
         "title": "好好上離散",

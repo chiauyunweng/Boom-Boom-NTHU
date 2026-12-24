@@ -4,6 +4,10 @@ OJ 是桌面上一個非全螢幕的瀏覽器視窗（WIN_W x WIN_H），按住�
 視窗後面的桌面藏著一張盯著你看的助教。拖開視窗、露出助教超過 REVEAL_RATIO → Jump Scare，
 並解鎖成就 focus_on_exam「好好寫上機考」（每次進關最多嚇一次；嚇完助教就離開桌面）。
 成就只會解鎖一次，但已經解鎖過時再觸發彩蛋，還是會再跳一次通知。
+視窗右上角的「－」最小化：視窗縮到工作列，整個桌面露出來 → 同樣觸發 Jump Scare 與「好好寫上機考」；
+點工作列的「NTHU Online Judge」叫回來（視窗開著時點它也會最小化，跟 Windows 一樣）。
+桌面圖示可以點開（跳出假的小視窗）；把 OJ 視窗拖到「資源回收筒」上放開 → 視窗被吸進回收筒再還原，
+並解鎖成就 exam_trash「上機考垃圾」（只解鎖一次）。
 
 流程（全部在同一個倒數 COMPUTER_SEC 內）：
     Login   → 輸入紙條上的帳密（exam_scene.OJ_USERNAME / OJ_PASSWORD）
@@ -36,14 +40,13 @@ from scenes.dialogue_scene import (
 )
 from scenes.exam_scene import (
     COMPUTER_SEC, OJ_PASSWORD, OJ_USERNAME, _Frame, _NoteView, _draw_ta_hint, _draw_ta_portrait,
-    _draw_timer, _quit, _show_tle, _tick_sound,
+    _draw_timer, _is_close_event, _quit, _show_tle, _tick_sound,
 )
 
 # ---------------- 可調整設定 ----------------
-SQLI_PATTERNS = [                     # 不分大小寫；帳號或密碼任一欄符合就算
-    r"'\s*or\b", r"\bor\s+'?\w+'?\s*=\s*'?\w+", r"--", r"#", r"/\*", r";",
-    r"\bdrop\s+table\b", r"\bunion\s+(all\s+)?select\b", r"\bselect\b.+\bfrom\b",
-    r"\binsert\s+into\b", r"\bdelete\s+from\b", r"\bsleep\s*\(", r"'\s*=\s*'",
+SQLI_PATTERNS = [                     # 不分大小寫；帳號或密碼任一欄出現任何一個就算（故意放很寬）
+    r"['\"`;#]", r"--", r"/\*", r"\*/",                             # 引號、分號、註解符號
+    r"\b(or|and|union|select|drop|table|insert|delete|update|from|where|sleep)\b",   # 常見 SQL 字詞（整個字）
 ]
 DECOY_TEXTS = ["這麼想寫作業喔", "你要不先看看別的"]          # 點干擾作業時依序輪流
 AC_HOLD_MS = 1300             # All Accepted 出現後停留多久才進劇情
@@ -101,7 +104,7 @@ SCARE_TEXT = "好好寫上機考！"
 CHROME_H = 96                            # 分頁列 0~48 ＋ 網址列 48~96
 TAB = pygame.Rect(150, 8, 440, 40)       # 讓開視窗在預設位置時左上角的遊戲按鈕
 URL_BAR = pygame.Rect(150, 54, 1240, 36)
-WIN_BTNS = [pygame.Rect(WIN_W - 150 + i * 48, 6, 44, 36) for i in range(3)]   # － □ ×（裝飾；× 會吐槽）
+WIN_BTNS = [pygame.Rect(WIN_W - 150 + i * 48, 6, 44, 36) for i in range(3)]   # － 最小化、□ 裝飾、× 會吐槽
 NAV = pygame.Rect(0, CHROME_H, WIN_W, 60)
 CONTENT = pygame.Rect(0, NAV.bottom, WIN_W, WIN_H - NAV.bottom)
 
@@ -204,7 +207,8 @@ def _to_screen_rect(r):
 
 # ---------------- 程式碼編輯框 ----------------
 class _Editor:
-    """多行文字編輯：點擊定位游標、方向鍵、Home/End、PageUp/Down、Backspace/Delete、Enter（自動縮排）、Tab（4 格）、滾輪捲動。"""
+    """多行文字編輯：點擊定位游標、方向鍵、Home/End、PageUp/Down、Backspace/Delete、Enter（自動縮排）、Tab（4 格）、滾輪捲動。
+    Ctrl+A 全選：接著按 Backspace／Delete 清空，或直接打字取代（想整份重寫時用）。"""
 
     def __init__(self, text, font):
         self.font = font
@@ -213,6 +217,7 @@ class _Editor:
     def set_text(self, text):
         self.lines = text.rstrip("\n").split("\n")
         self.row = self.col = self.scroll = 0
+        self.all_sel = False                # Ctrl+A 全選中
 
     def text(self):
         return "\n".join(self.lines) + "\n"
@@ -234,6 +239,7 @@ class _Editor:
         return EDITOR.x + GUTTER_W + EDIT_PAD + self.font.size(self.lines[row][:col])[0]
 
     def click(self, pos):
+        self.all_sel = False
         self.row = self.scroll + (pos[1] - EDITOR.y - EDIT_PAD) // LINE_H
         self.row = max(0, min(self.row, len(self.lines) - 1))
         line = self.lines[self.row]
@@ -249,6 +255,8 @@ class _Editor:
         self.scroll = max(0, min(self.scroll - dy * 2, max(0, len(self.lines) - self.visible)))
 
     def insert(self, s):
+        if self.all_sel and s:              # 全選時打字：取代整份程式
+            self.set_text("")
         for ch in s.replace("\r", ""):
             if ch == "\n":
                 self.newline()
@@ -273,7 +281,18 @@ class _Editor:
 
     def key(self, event):
         """處理 KEYDOWN；回傳是否用掉這個按鍵。"""
-        k, line = event.key, self.lines[self.row]
+        k = event.key
+        if k == pygame.K_a and event.mod & pygame.KMOD_CTRL:
+            self.all_sel = True
+            return True
+        if self.all_sel:
+            self.all_sel = False
+            if k in (pygame.K_BACKSPACE, pygame.K_DELETE):
+                self.set_text("")
+                return True
+            if k in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_TAB):
+                self.set_text("")
+        line = self.lines[self.row]
         if k == pygame.K_LEFT:
             if self.col > 0:
                 self.col -= 1
@@ -340,6 +359,9 @@ class _Editor:
             num = small.render(str(r + 1), FONT_ANTIALIAS, (150, 140, 100))
             target.blit(num, num.get_rect(topright=(gutter.right - 12, y + 1)))
             line = self.lines[r]
+            if self.all_sel:                                     # 全選的反白
+                w = max(12, self.font.size(line)[0])
+                pygame.draw.rect(target, (170, 205, 250), (EDITOR.x + GUTTER_W + EDIT_PAD, y, w, LINE_H))
             color = (0, 120, 0) if line.lstrip().startswith("#") else (20, 20, 20)
             if line:
                 target.blit(self.font.render(line, FONT_ANTIALIAS, color), (EDITOR.x + GUTTER_W + EDIT_PAD, y))
@@ -365,13 +387,53 @@ DESKTOP_ICONS = [            # (名稱, 圖示顏色)；畫在視窗預設位置
 ]
 
 
+DESKTOP_POPUPS = {           # 點桌面圖示跳出的小視窗內容
+    "本機": ["C:\\ 剩餘空間 0.3 GB / 512 GB", "（全部都是 node_modules）"],
+    "資源回收筒": ["資源回收筒（87 個項目）", "裡面裝滿了前幾屆的 TLE 程式碼……",
+               "while_true_final.py、hw7_爆搜版.c、八皇后_暴力_v9.py"],
+    "上機考說明.pdf": ["1. 考試期間禁止上網、禁止交談。", "2. 程式請送到 NTHU OJ，以 All Accepted 為準。",
+                   "3. 請勿將 OJ 視窗丟進資源回收筒。"],
+    "八皇后.py": ["這不是剛剛找座位用的嗎？", "現在沒空回味了，快去寫題目！"],
+    "期末報告_final_v3": ["無法開啟「期末報告_final_v3.docx」：檔案已毀損。", "（旁邊還有 final_v4 和 final_v4_真的最後版）"],
+    "新增資料夾 (2)": ["這個資料夾是空的。"],
+}
+TASK_BTN = pygame.Rect(NOTE_BTN.right + 24, NOTE_BTN.y, 300, NOTE_BTN.h)   # 工作列上的 OJ 視窗按鈕：最小化／叫回視窗
+MIN_MS = 280                  # 最小化／還原的縮放動畫長度
+MIN_HINT = "OJ 視窗縮小了：點工作列的「NTHU Online Judge」叫回來"
+TRASH_ICON = "資源回收筒"
+TRASH_MS = 900                # OJ 視窗被吸進回收筒、再彈回原位的動畫長度
+TRASH_HINT = "移動到 資源回收筒"
+TRASH_RESTORED = "已從資源回收筒還原「NTHU Online Judge」"
+ICON_COLUMN_W = 320           # 拖曳時滑鼠在左側圖示欄裡就先不判斷 Jump Scare（讓玩家拖得到回收筒）
+POPUP_RECT = pygame.Rect(0, 0, 1000, 330)
+POPUP_RECT.center = (SCREEN_W // 2, 500)
+POPUP_OK = pygame.Rect(0, 0, 180, 56)
+POPUP_OK.bottomright = (POPUP_RECT.right - 28, POPUP_RECT.bottom - 24)
+
+
+def _icon_pos(i):
+    """第 i 個桌面圖示的左上角（圖示本體是 56x64，畫在 x+18）。"""
+    return (34 if i < 3 else SCREEN_W - 126), 130 + (i % 3) * 150
+
+
+def _icon_hit_rects():
+    """桌面圖示（含下方名稱）的點擊範圍：{名稱: Rect}。"""
+    out = {}
+    for i, (name, _) in enumerate(DESKTOP_ICONS):
+        x, y = _icon_pos(i)
+        out[name] = pygame.Rect(x - 14, y - 10, 120, 132)
+    return out
+
+
+ICON_RECTS = _icon_hit_rects()
+
+
 def _build_desktop(font):
     """電腦桌面（背景圖 bg_computer.png；沒有就用藍色漸層）＋左右兩側的桌面圖示。工作列另外畫。"""
     from scenes.exam_scene import BG_COMPUTER, _load_bg
     bg = _load_bg(BG_COMPUTER).copy()
     for i, (name, color) in enumerate(DESKTOP_ICONS):
-        x = 34 if i < 3 else SCREEN_W - 126
-        y = 130 + (i % 3) * 150
+        x, y = _icon_pos(i)
         icon = pygame.Rect(x + 18, y, 56, 64)
         pygame.draw.rect(bg, color, icon, border_radius=6)
         pygame.draw.rect(bg, (255, 255, 255), icon, 2, border_radius=6)
@@ -445,6 +507,12 @@ class _OJ:
         self.scare_rect = self.scare_img.get_rect(center=SCARE_CENTER)
         self.scared = False                 # 這次進關已經嚇過了（嚇完助教就不在桌面上了）
         self.sqli_noticed = False           # 這次進關已經跳過「我們是好駭客」通知
+        self.popup = None                   # 開著的桌面圖示小視窗（圖示名稱）
+        self.trash_ms = 0                   # > 0：視窗丟進回收筒的動畫中
+        self.trash_from = None              # 視窗放開時的位置（動畫起點）
+        self.minimized = False              # 視窗縮在工作列
+        self.min_ms = 0                     # > 0：最小化／還原動畫中
+        self.min_to = None                  # 動畫結束後 minimized 變成什麼
         self.scare_ms = 0                   # > 0：Jump Scare 演出中
         self.page = "login"
         self.logged_in = False
@@ -469,7 +537,7 @@ class _OJ:
         self.remaining_ms = COMPUTER_SEC * 1000
         self.tick = {}
         self.blink = 0
-        self.judging = None                 # {"row": dict, "ms": int, "code": str}
+        self.judging = None                 # {"row": dict, "ms": int, "job": oj_judge.Job}
         self.ac_hold = None                 # All Accepted 後倒數幾 ms 進劇情
         self.ime_rect = None
         now = datetime.datetime.now().replace(microsecond=0)
@@ -582,12 +650,13 @@ class _OJ:
                "lang": "Python 3", "mine": True}
         self.next_sid += random.randint(2, 9)
         self.status.insert(0, row)
-        self.judging = {"row": row, "ms": JUDGING_MS, "code": self.editor.text()}
+        self.judging = {"row": row, "ms": JUDGING_MS,                 # 背景判題，Judging... 至少顯示 JUDGING_MS
+                        "job": oj_judge.Job(self.editor.text(), self.problem)}
         self._go("status")
 
     def _finish_judging(self):
         row = self.judging["row"]
-        result = oj_judge.judge(self.judging["code"], self.problem)
+        result = self.judging["job"].result
         self.judging = None
         row["label"] = result["label"]
         row["ok"] = result["verdict"] == "AC"
@@ -623,11 +692,42 @@ class _OJ:
         self.win.topleft = (x, y)
         self.ime_rect = None
 
+    def _set_minimized(self, value):
+        """開始最小化（True）或還原（False）的動畫；動畫結束才真的切換。"""
+        self.drag = None
+        self.min_ms, self.min_to = MIN_MS, value
+        if not value:
+            self.minimized = False          # 還原：動畫一開始視窗就算回來了（畫面上從工作列長出來）
+        self.ime_rect = None
+        sfx.play("pickup" if value else "paper")
+
+    def _over_trash(self):
+        return ICON_RECTS[TRASH_ICON].inflate(20, 20).collidepoint(self.vmouse)
+
+    def _icon_at(self, vpos):
+        """桌面上（沒被 OJ 視窗蓋住的地方）滑鼠下的圖示名稱。"""
+        if not self.minimized and self.win.collidepoint(vpos):
+            return None
+        return next((n for n, r in ICON_RECTS.items() if r.collidepoint(vpos)), None)
+
+    def _drop_in_trash(self):
+        """OJ 視窗被丟進回收筒：播吸進去再彈回來的動畫，視窗直接回到預設位置（不會弄丟）。"""
+        self.trash_from = self.win.copy()
+        self.win.topleft = WIN_POS
+        self.trash_ms = TRASH_MS
+        self._set_mouse(self.vmouse)
+        self.ime_rect = None
+        sfx.play("drop")
+        achievements.unlock("exam_trash")            # 「上機考垃圾」；只解鎖一次
+
     def _check_reveal(self):
         """視窗被拖開、後面的助教露出超過 REVEAL_RATIO → Jump Scare（每次進關一次）＋成就。"""
-        if self.scared or self.ac_hold is not None:
+        if self.scared or self.ac_hold is not None or self.trash_ms or self.min_ms:
             return
-        if 1 - _covered_ratio(self.scare_rect, self.win) >= REVEAL_RATIO:
+        if self.drag and self.vmouse[0] < ICON_COLUMN_W:   # 正往左邊圖示欄（回收筒）拖：放開時再判斷
+            return
+        revealed = 1.0 if self.minimized else 1 - _covered_ratio(self.scare_rect, self.win)
+        if revealed >= REVEAL_RATIO:
             self.scared = True
             self.scare_ms = SCARE_MS
             self.drag = None                         # 嚇到放開滑鼠
@@ -640,6 +740,9 @@ class _OJ:
         name = self._nav_hit(pos)
         if name:
             self._nav_click(name)
+            return
+        if WIN_BTNS[0].collidepoint(pos):
+            self._set_minimized(True)
             return
         if WIN_BTNS[2].collidepoint(pos):
             sfx.play("buzz")
@@ -716,6 +819,8 @@ class _OJ:
                 self._move_win()
             return
         if event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+            if self.drag and self._over_trash():
+                self._drop_in_trash()
             self.drag = None
             return
         if self.note is not None:
@@ -723,8 +828,13 @@ class _OJ:
                 self.note = None
                 sfx.play("paper")
             return
-        if self.ac_hold is not None or self.scare_ms > 0:   # All Accepted 停留中、被嚇中：不接受操作
+        if self.popup is not None:                          # 桌面小視窗：點一下或按 Esc／空白／Enter 關掉
+            if _is_close_event(event):
+                self.popup = None
+                sfx.play("cancel")
             return
+        if self.ac_hold is not None or self.scare_ms > 0 or self.trash_ms or self.min_ms:
+            return                                          # AC 停留、被嚇、回收筒／最小化動畫：不接受操作
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             vpos = screen_to_virtual(event.pos)
             if vpos is None:
@@ -734,13 +844,20 @@ class _OJ:
             if NOTE_BTN.collidepoint(vpos):
                 self.note = _NoteView(self._stage_ms)   # 對折按鈕依進入 OJ 後經過的時間解鎖
                 sfx.play("paper")
-            elif self.win.collidepoint(vpos):
+            elif TASK_BTN.collidepoint(vpos):
+                self._set_minimized(not self.minimized)
+            elif not self.minimized and self.win.collidepoint(vpos):
                 if self._is_drag_handle(self.mouse):
                     self.drag = self.mouse
                 else:
                     self._click(self.mouse)
-        elif event.type == pygame.MOUSEWHEEL and self.page == "submit" and EDITOR.collidepoint(self.mouse):
+            elif self._icon_at(vpos):
+                self.popup = self._icon_at(vpos)
+                sfx.play("pickup")
+        elif event.type == pygame.MOUSEWHEEL and not self.minimized and self.page == "submit" and EDITOR.collidepoint(self.mouse):
             self.editor.wheel(event.y)
+        elif self.minimized:                                # 視窗縮著：打字、滾輪都不會進 OJ
+            return
         elif event.type == pygame.KEYDOWN:
             self.blink = 0
             self._key(event)
@@ -764,9 +881,17 @@ class _OJ:
                 self.toast = (t, s, ms - dt) if ms > dt else None
             self.hint_ms = max(0, self.hint_ms - dt)
             self.scare_ms = max(0, self.scare_ms - dt)
+            if self.min_ms:
+                self.min_ms = max(0, self.min_ms - dt)
+                if not self.min_ms:
+                    self.minimized = self.min_to
+            if self.trash_ms:
+                self.trash_ms = max(0, self.trash_ms - dt)
+                if not self.trash_ms:
+                    self._say(TRASH_RESTORED, "info")
             if self.judging:
                 self.judging["ms"] -= dt
-                if self.judging["ms"] <= 0:
+                if self.judging["ms"] <= 0 and self.judging["job"].done():
                     self._finish_judging()
             if self.ac_hold is not None:
                 self.ac_hold -= dt
@@ -791,6 +916,8 @@ class _OJ:
 
     def _update_ime(self):
         """把輸入法候選字視窗放在目前的輸入位置旁邊。"""
+        if self.minimized:
+            return
         if self.page == "login":
             box = USER_BOX if self.focus == "user" else PASS_BOX
             r = pygame.Rect(box.x + 16 + self.f32.size(self._shown(self.focus))[0], box.y, 4, box.h)
@@ -811,6 +938,7 @@ class _OJ:
     def _draw(self):
         target = self.frame.begin()
         target.blit(self.desktop, (0, 0))
+        self._draw_icon_highlight(target)
         if not self.scared:
             target.blit(self.scare_img, self.scare_rect)          # 平常就在視窗後面盯著你；嚇完就走了
         page = self.surf
@@ -821,17 +949,97 @@ class _OJ:
         if self.toast:
             self._draw_toast(page)
         self._draw_ta(page)
-        target.blit(self.shadow, (self.win.x - 6, self.win.y + 2))
-        target.blit(page, self.win)
-        pygame.draw.rect(target, (70, 76, 90), self.win, 2)
+        if self.trash_ms:
+            self._draw_trash_anim(target, page)
+        elif self.min_ms:
+            k = 1 - self.min_ms / MIN_MS                          # 0 → 1
+            k = k * k if self.min_to else 1 - (1 - k) ** 2
+            a, b = (self.win, TASK_BTN) if self.min_to else (TASK_BTN, self.win)
+            self._draw_win_lerp(target, page, a, b, k)
+        elif self.minimized:
+            pass                                                  # 縮在工作列：只看得到桌面
+        else:
+            over_trash = self.drag is not None and self._over_trash()
+            page.set_alpha(150 if over_trash else None)        # 拖到回收筒上：視窗半透明，看得到回收筒
+            target.blit(self.shadow, (self.win.x - 6, self.win.y + 2))
+            target.blit(page, self.win)
+            pygame.draw.rect(target, (70, 76, 90), self.win, 2)
+            if over_trash:
+                self._draw_tip(target, TRASH_HINT, (self.vmouse[0] + 24, self.vmouse[1] + 28))
         self._draw_hud(target)
         _draw_timer(target, self.f48, self.remaining_ms, None)
+        if self.popup is not None:
+            self._draw_popup(target)
         if self.note is not None:
             self.note.draw(target, self.f32, self.vmouse)
             _draw_timer(target, self.f48, self.remaining_ms, None)
         if self.scare_ms:
             self._draw_scare(target)
         self.frame.end()
+
+    def _draw_icon_highlight(self, target):
+        """桌面圖示：滑鼠移上去（沒被視窗蓋住時）有淡藍色選取框；拖視窗經過回收筒時框更亮。"""
+        if self.drag is not None:
+            name = TRASH_ICON if self._over_trash() else None
+        elif self.popup is not None or self.note is not None or self.trash_ms:
+            name = TRASH_ICON if self.trash_ms else None
+        else:
+            name = self._icon_at(self.vmouse)
+        if name is None:
+            return
+        r = ICON_RECTS[name]
+        strong = self.drag is not None or self.trash_ms
+        hl = pygame.Surface(r.size, pygame.SRCALPHA)
+        hl.fill((160, 210, 255, 110 if strong else 60))
+        target.blit(hl, r)
+        pygame.draw.rect(target, (190, 225, 255), r, 2)
+
+    def _draw_tip(self, target, text, pos):
+        t = self.f16.render(text, FONT_ANTIALIAS, DARK)
+        r = t.get_rect(topleft=pos).inflate(16, 10)
+        pygame.draw.rect(target, (250, 250, 252), r)
+        pygame.draw.rect(target, (120, 126, 140), r, 1)
+        target.blit(t, t.get_rect(center=r.center))
+
+    def _draw_trash_anim(self, target, page):
+        """視窗縮小吸進回收筒（前半），再從回收筒彈回預設位置（後半）。"""
+        t = 1 - self.trash_ms / TRASH_MS
+        hole = pygame.Rect(0, 0, 40, 24)
+        hole.center = ICON_RECTS[TRASH_ICON].move(0, -20).center
+        if t < 0.5:
+            k = (t / 0.5) ** 2                               # 越來越快被吸進去
+            a, b = self.trash_from, hole
+        else:
+            k = 1 - (1 - (t - 0.5) / 0.5) ** 3               # 彈出來後減速
+            a, b = hole, self.win
+        self._draw_win_lerp(target, page, a, b, k)
+
+    def _draw_win_lerp(self, target, page, a, b, k):
+        """把視窗畫成從 a 縮放／移動到 b 的第 k（0~1）格。"""
+        r = pygame.Rect(round(a.x + (b.x - a.x) * k), round(a.y + (b.y - a.y) * k),
+                        max(1, round(a.w + (b.w - a.w) * k)), max(1, round(a.h + (b.h - a.h) * k)))
+        page.set_alpha(None)
+        target.blit(pygame.transform.scale(page, r.size), r)
+        pygame.draw.rect(target, (70, 76, 90), r, 2)
+
+    def _draw_popup(self, target):
+        """點桌面圖示跳出的小視窗（假的 Windows 對話框）。"""
+        shade = pygame.Surface((SCREEN_W, SCREEN_H), pygame.SRCALPHA)
+        shade.fill((0, 0, 0, 90))
+        target.blit(shade, (0, 0))
+        r = POPUP_RECT
+        pygame.draw.rect(target, (0, 0, 0), r.move(6, 8), border_radius=8)
+        pygame.draw.rect(target, (250, 250, 252), r, border_radius=8)
+        bar = pygame.Rect(r.x, r.y, r.w, 56)
+        pygame.draw.rect(target, CHROME_BG, bar, border_top_left_radius=8, border_top_right_radius=8)
+        target.blit(self.f32.render(self.popup, FONT_ANTIALIAS, DARK), (r.x + 24, r.y + 12))
+        target.blit(self.f32.render("×", FONT_ANTIALIAS, MUTED), (r.right - 44, r.y + 12))
+        for k, line in enumerate(DESKTOP_POPUPS.get(self.popup, [])):
+            target.blit(self.f32.render(line, FONT_ANTIALIAS, DARK), (r.x + 40, bar.bottom + 30 + k * 48))
+        hov = POPUP_OK.collidepoint(self.vmouse)
+        pygame.draw.rect(target, NAV_BG if hov else (60, 110, 190), POPUP_OK, border_radius=6)
+        ok = self.f32.render("確定", FONT_ANTIALIAS, (255, 255, 255))
+        target.blit(ok, ok.get_rect(center=POPUP_OK.center))
 
     def _draw_scare(self, target):
         """Jump Scare：助教瞬間放大衝到眼前＋震動＋紅色閃光，最後淡出。"""
@@ -1070,9 +1278,15 @@ class _OJ:
         """桌面工作列：「查看紙條」、OJ 視窗的工作列按鈕、目前該做什麼的提示。"""
         pygame.draw.rect(target, (24, 26, 34), HUD)
         pygame.draw.line(target, (60, 66, 84), HUD.topleft, HUD.topright, 2)
-        task = pygame.Rect(NOTE_BTN.right + 24, NOTE_BTN.y, 300, NOTE_BTN.h)
-        pygame.draw.rect(target, (52, 58, 76), task, border_radius=8)
-        pygame.draw.line(target, (120, 170, 255), (task.x + 16, task.bottom - 3), (task.right - 16, task.bottom - 3), 3)
+        task = TASK_BTN
+        hov = task.collidepoint(self.vmouse) and self.note is None and self.popup is None
+        pygame.draw.rect(target, (70, 78, 100) if hov else ((40, 44, 58) if self.minimized else (52, 58, 76)),
+                         task, border_radius=8)
+        if self.minimized:                                       # 縮著：底線變短變暗（跟 Windows 一樣）
+            pygame.draw.line(target, (110, 120, 150), (task.centerx - 24, task.bottom - 3),
+                             (task.centerx + 24, task.bottom - 3), 3)
+        else:
+            pygame.draw.line(target, (120, 170, 255), (task.x + 16, task.bottom - 3), (task.right - 16, task.bottom - 3), 3)
         icon = pygame.Rect(task.x + 16, task.centery - 11, 22, 22)
         pygame.draw.rect(target, NAV_BG, icon, border_radius=4)
         target.blit(self.f16.render("OJ", FONT_ANTIALIAS, (255, 255, 255)), (icon.x + 3, icon.y + 3))
@@ -1085,9 +1299,11 @@ class _OJ:
         hint = {
             "login": "照紙條上的帳號密碼登入 OJ",
             "contest": "找出跟「神秘檔案」有關的題目",
-            "submit": "直接點程式碼修改，修好 bug 再按 Submit",
+            "submit": "點程式碼修改（Ctrl+A 全選可整份重寫），改好再按 Submit",
             "status": "等判題結果……" if self.judging else ("All Accepted！" if self.ac_hold is not None
                                                           else "看看判題結果"),
         }[self.page]
+        if self.minimized:
+            hint = MIN_HINT
         t = self.f32.render(hint, FONT_ANTIALIAS, (220, 220, 220))
         target.blit(t, t.get_rect(center=(HUD.centerx + 120, HUD.centery)))
