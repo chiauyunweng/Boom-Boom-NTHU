@@ -86,6 +86,7 @@ ITEMS = [
     ("coin", "obj_coin", "DYY的銅板"),
     ("fisherman_bag", "obj_fisherman_bag", "漁父的包包"),
     ("Li", "obj_Li", "氫化鋁鋰"),
+    ("love_letter", "obj_love_letter", "卡比獸的情書"),
 ]
 # --------------------------------------------
 

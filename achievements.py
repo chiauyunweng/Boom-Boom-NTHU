@@ -55,6 +55,12 @@ ACHIEVEMENT_DEFS = [
         "title": "好好上離散",
         "description": "在舊紙地圖上查了什麼是 Euler path",
     },
+        {
+        # 舊紙地圖（一筆畫）把其他地點全部指錯過一次後，才指出正確地點時解鎖（euler_map.run_euler_map）
+        "id": "brute_force",
+        "title": "窮舉法",
+        "description": "Eular Trail試過所有地點後才找到正確地點",
+    }
 ]
 
 # Steam 風格右側滑入通知（Toast）外觀與時間設定

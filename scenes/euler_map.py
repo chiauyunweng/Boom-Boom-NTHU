@@ -326,6 +326,10 @@ def load_marks():
         except (KeyError, TypeError, ValueError):
             continue
     return strokes
+    
+def load_tried():
+        data = _read(MARKS_PATH) or {}
+        return {name for name in data.get("tried", []) if name in PLACES and name != ANSWER}
 
 
 def clear_marks():
@@ -338,9 +342,12 @@ def clear_marks():
         print(f"[euler_map] 清除記號失敗：{e}")
 
 
-def save_marks(strokes):
-    _write(MARKS_PATH, {"strokes": [{"color": s["color"], "points": [[round(x, 1), round(y, 1)] for x, y in s["points"]]}
-                                    for s in strokes]})
+def save_marks(strokes, tried):
+    _write(MARKS_PATH, {
+        "strokes": [{"color": s["color"], "points": [[round(x, 1), round(y, 1)] for x, y in s["points"]]}
+                    for s in strokes],
+        "tried": sorted(tried),
+    })
 
 
 def _seg_dist(p, a, b):
@@ -390,6 +397,7 @@ def run_euler_map():
         paper, paper_pos = _paper(label_font), MAP_RECT.topleft
 
     strokes = load_marks()
+    tried = load_tried()   
     tool = "red"
     drawing = None                 # 正在畫的那一筆
     erasing = False
@@ -409,7 +417,7 @@ def run_euler_map():
         if len(keep) != len(strokes):
             strokes = keep
             sfx.play("paper")
-            save_marks(strokes)
+            save_marks(strokes, tried)
 
     def place_at(p):
         for name, (x, y) in PLACES.items():
@@ -467,11 +475,16 @@ def run_euler_map():
                 elif tool == "answer":
                     name = place_at(mp)
                     if name == ANSWER:
+                        if tried >= set(PLACES) - {ANSWER}:    # 其他地點全都指過了
+                            achievements.unlock("brute_force")
                         reply = ""                         # 答對不顯示文字，亮一下綠圈就接劇情
                         solved_at = now
                         clear_marks()                      # 解開了：下次（重玩）是乾淨的地圖
                         sfx.play("catch")
                     elif name is not None:
+                        if name not in tried:
+                            tried.add(name)
+                            save_marks(strokes, tried)
                         reply = WRONG_TEXT.format(name=name)
                         reply_color = (170, 30, 30)
                         sfx.play("paper")
@@ -479,7 +492,7 @@ def run_euler_map():
                 if drawing is not None:
                     strokes.append(drawing)
                     drawing = None
-                    save_marks(strokes)
+                    save_marks(strokes, tried)
                 erasing = False
             elif event.type == pygame.KEYDOWN and solved_at is not None and event.key in (
                     pygame.K_RETURN, pygame.K_SPACE, pygame.K_ESCAPE):
