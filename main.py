@@ -27,7 +27,7 @@ def play_game(start_chapter="opening", inventory_names=None, exam_fails=0, film=
 
   # 上機考
   #   找教室(60s) → 紙條（OJ 帳密）→ NTHU OJ 登入、選題、修 bug(300s)；All Accepted 獲得「文件」道具
-  #   失敗（超時）累計達 exam_scene.TLE_ENDING_FAILS 次（目前 1 次）→ 強制進 TLE 結局「二退程設」
+  #   失敗（超時）累計達 exam_scene.TLE_ENDING_FAILS 次（目前 3 次）→ 強制進 TLE 結局「二退程設」
   if chapter <= 1:
     savegame.save("exam", exam_fails=exam_fails)
     progress.set_current("exam")

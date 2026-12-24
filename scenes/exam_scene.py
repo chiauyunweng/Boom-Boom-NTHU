@@ -11,8 +11,8 @@
                               → [NTHU OJ（scenes/nthu_oj.py）COMPUTER_SEC 秒：登入 → Contest 選題 → 修 bug → Submit]
         All Accepted          → puzzle_succeed → 舊紙地圖一筆畫解謎（scenes/euler_map.py）→ 獲得「文件」道具
         超時                  → 記一次失敗（見下）；登入失敗、Not Accepted 都不算失敗，可以一直重試
-    失敗累計達 TLE_ENDING_FAILS 次（目前 1 次）→ 回傳 None，由 main.py 播 TLE 結局；
-    未達次數 → puzzle_fail → 按鈕重來（找教室失敗：重新找教室；OJ 超時：回到拿到紙條處）
+    失敗累計達 TLE_ENDING_FAILS 次（目前 3 次）→ 回傳 None，由 main.py 播 TLE 結局；
+    未達次數 → 直接出現按鈕重來（找教室失敗：重新找教室；OJ 超時：回到拿到紙條處）
 
 用法：
     from scenes.exam_scene import play_exam_chapter
@@ -37,7 +37,7 @@ from scenes.dialogue_scene import (
 FIND_ROOM_SEC = 60            # 階段一：找教室 1 分鐘
 COMPUTER_SEC = 300            # 階段三：NTHU OJ（登入＋選題＋debug）5 分鐘
 SEAT_PENALTY_SEC = 5          # 點錯座位扣的秒數（0 = 不扣）
-TLE_ENDING_FAILS = 1          # 這一輪上機考累計失敗（超時）幾次就強制進 TLE 結局
+TLE_ENDING_FAILS = 3          # 這一輪上機考累計失敗（超時）幾次就強制進 TLE 結局
 # 紙條上的 OJ 帳密（暫定）。密碼是純數字（最多 7 位）時會畫成「對折才看得出來」的 7 段數字，否則直接寫明文
 OJ_USERNAME = "s113062001"
 OJ_PASSWORD = "11539"
@@ -196,6 +196,7 @@ def _tick_sound(state, remaining_ms):
 TLE_HOLD_MS = 1800            # TLE 大字停留時間（1.5~2 秒）
 TLE_TEXT_SIZE = 192           # 釣魚「沒釣到」是 96；這裡放大一倍。Unifont 請用 16 的倍數
 TLE_OUTLINE_PX = 6
+_tle_text = True              # 這次超時要不要顯示 TLE 大字（play_exam_chapter 設定：只有最後一次失敗才顯示）
 
 
 def _show_tle(bg, color=None, hold_ms=TLE_HOLD_MS):
@@ -206,6 +207,9 @@ def _show_tle(bg, color=None, hold_ms=TLE_HOLD_MS):
     from scenes.dialogue_scene import TEXT_COLOR
     import achievements
     achievements.add_stat("tle_count")
+    if not _tle_text:                     # 還沒到最後一次失敗：只響超時音效，不顯示 TLE
+        sfx.play("timeout")
+        return
     frame = _Frame()
     clock = pygame.time.Clock()
     surf = _outlined(_make_font(TLE_TEXT_SIZE), "TLE", color or TEXT_COLOR, TLE_OUTLINE_PX)
@@ -984,29 +988,33 @@ def play_exam_chapter(fails=0, on_fail=None):
     """機考整章：找教室 → 紙條 → NTHU OJ。未達失敗上限時可按鈕重來（OJ 失敗回到拿到紙條處）。
     fails：這一輪之前已累計的失敗次數（從存檔繼續時帶入）；每失敗一次會呼叫 on_fail(累計次數)。
     累計失敗達 TLE_ENDING_FAILS 次 → 不再重來，回傳 None（由 main.py 播 TLE 結局）。
-    過關回傳獲得的道具 dict。"""
-    def fail(bg_name, retry_label, bg_override=None):
-        """記一次失敗；達上限回傳 True（進 TLE 結局），否則播失敗對話、等玩家按重來。"""
+    過關回傳獲得的道具 dict。
+    TLE 大字只在最後一次（這次超時就進 TLE 結局）才出現；前面幾次超時只響音效，直接出現重來按鈕。"""
+    global _tle_text
+
+    def fail(bg_name, retry_label):
+        """記一次失敗；達上限回傳 True（進 TLE 結局），否則直接等玩家按重來。"""
         nonlocal fails
         fails += 1
         if on_fail:
             on_fail(fails)
         if fails >= TLE_ENDING_FAILS:
             return True
-        play_dialogue("puzzle_fail", bg_override=bg_override)
         _wait_retry(_load_bg(bg_name), retry_label)
         return False
 
     while True:
         # ---- 階段一：找教室 ----
+        _tle_text = fails + 1 >= TLE_ENDING_FAILS
         play_dialogue("puzzle_find_room")
         if not run_find_room():
-            if fail(BG_FIND_ROOM, "重新找教室", bg_override="bg_game_find_room"):
+            if fail(BG_FIND_ROOM, "重新找教室"):
                 return None
             continue
         # ---- 階段三：紙條 + NTHU OJ；失敗只回到拿到紙條處 ----
         while True:
             play_dialogue("puzzle_find_room_correct", events={"show_note": show_note})
+            _tle_text = fails + 1 >= TLE_ENDING_FAILS
             if run_computer():
                 play_dialogue("puzzle_succeed")
                 run_euler_map()        # 舊紙地圖一筆畫解謎，答對（成功湖）才接後面劇情

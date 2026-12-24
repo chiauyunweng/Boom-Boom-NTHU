@@ -4,7 +4,7 @@
     save.json      這一輪的進度：{"chapter": "fishing", "inventory": [...], "exam_fails": 0, "film": {...}}
                    film 是底片碎片的收集狀態（scenes/film_puzzle.py：撿到哪些、拼好沒有、拼到一半的盤面）
                    成功結局、TLE 結局後刪除；化學館失敗會保留，下次從化學館開頭重來。
-                   exam_fails 是這一輪上機考累計失敗次數（達 exam_scene.TLE_ENDING_FAILS 次進 TLE 結局，目前 1 次），中途關掉也會保留。
+                   exam_fails 是這一輪上機考累計失敗次數（達 exam_scene.TLE_ENDING_FAILS 次進 TLE 結局，目前 3 次），中途關掉也會保留。
     progress.json  永久紀錄：{"completed": ["opening", "exam", ...]}
                    過完的章節、看過的結局，重新開始也不會消失（給劇情進度面板 scenes/progress.py 用）。
 
