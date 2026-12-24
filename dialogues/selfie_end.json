@@ -1,0 +1,21 @@
+{
+  "dialogue_id": "selfie_end",
+  "note": "（綜四彩蛋：黑板前自拍三組都拍到、上傳完成後播，播完回地圖並解鎖成就「大調分」）",
+  "bg": "bg_dlg_blackboard",
+  "bgm": "none",
+  "characters": [
+    "short_and_square"
+  ],
+  "lines": [
+    {
+      "speaker": "學生",
+      "speaker_id": null,
+      "text": "傳到了嗎？"
+    },
+    {
+      "speaker": "矮為方",
+      "speaker_id": "short_and_square",
+      "text": "傳到了！點名分保住了，期末就靠大調分了。"
+    }
+  ]
+}

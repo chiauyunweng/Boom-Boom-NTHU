@@ -72,7 +72,13 @@ ACHIEVEMENT_DEFS = [
         "id": "brute_force",
         "title": "窮舉法",
         "description": "Eular Trail試過所有地點後才找到正確地點",
-    }
+    },
+    {
+        # 校園大地圖綜四門口的「黑板前自拍」三組字都拍到時解鎖（blackboard_photo.play_blackboard_photo）
+        "id": "big_curve",
+        "title": "大調分",
+        "description": "在綜四的黑板前，把黑板上的字全部拍了下來",
+    },
 ]
 
 # Steam 風格右側滑入通知（Toast）外觀與時間設定

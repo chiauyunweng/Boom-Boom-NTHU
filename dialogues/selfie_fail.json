@@ -1,0 +1,21 @@
+{
+  "dialogue_id": "selfie_fail",
+  "note": "（綜四彩蛋：黑板前自拍時間到時播，播完出現「再試一次／返回地圖」）",
+  "bg": "bg_dlg_blackboard",
+  "bgm": "none",
+  "characters": [
+    "short_and_square"
+  ],
+  "lines": [
+    {
+      "speaker": "學生",
+      "speaker_id": null,
+      "text": "啊，黑板擦掉了。"
+    },
+    {
+      "speaker": "矮為方",
+      "speaker_id": "short_and_square",
+      "text": "我還沒拍到……點名分被扣了。"
+    }
+  ]
+}

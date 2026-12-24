@@ -1,0 +1,36 @@
+{
+  "dialogue_id": "selfie_intro",
+  "note": "（綜四彩蛋：在校園大地圖的綜四門口按 E 觸發，播完進入黑板前自拍 scenes/blackboard_photo.py）",
+  "bg": "bg_dlg_blackboard",
+  "bgm": "none",
+  "characters": [
+    "short_and_square"
+  ],
+  "lines": [
+    {
+      "speaker": "",
+      "speaker_id": null,
+      "text": "綜四，微積分課。"
+    },
+    {
+      "speaker": "學生",
+      "speaker_id": null,
+      "text": "欸，今天點名要跟黑板合照上傳，沒拍到就扣點名分喔。"
+    },
+    {
+      "speaker": "矮為方",
+      "speaker_id": "short_and_square",
+      "text": "那黑板什麼時候擦？"
+    },
+    {
+      "speaker": "學生",
+      "speaker_id": null,
+      "text": "快了吧，你看，老師已經拿起板擦了。"
+    },
+    {
+      "speaker": "矮為方",
+      "speaker_id": "short_and_square",
+      "text": "等一下！我還沒拍！"
+    }
+  ]
+}

@@ -17,6 +17,7 @@
 不是目標的門口不能進去，也沒有提示；巧巧和牛排帶路時在別的門口按 E，牛排會提醒方向。
 大草坪上有一個跳動的音符（NAILONG_SPOT）：走近按 E（或點它）→ 彩蛋「我才是奶龍」對話＋音遊（scenes/rhythm_game.py），
 玩完回到地圖原地。
+綜四門口（SELFIE_DOOR）有一台跳動的相機：不是目的地時走近按 E（或點相機）→ 彩蛋「黑板前自拍」（scenes/blackboard_photo.py），玩完回到地圖原地。
 """
 import json
 import math
@@ -111,6 +112,10 @@ NAILONG_SPOT = (605, 350)         # 大草坪中間偏下（地圖座標；館�
 NAILONG_RADIUS = 22               # 離多近可以按 E
 NAILONG_PROMPT = "按 E 聽聽看是什麼聲音（也可以點音符）"
 NAILONG_COLOR = (255, 214, 90)
+
+# 綜四彩蛋「黑板前自拍」（scenes/blackboard_photo.py）
+SELFIE_DOOR = "綜四"
+SELFIE_COLOR = (255, 150, 200)    # 門口上方一跳一跳的相機（跟大草坪的音符一樣，一直都在）
 
 # 每個目標的任務說明
 OBJECTIVES = {
@@ -349,7 +354,7 @@ class CampusMap:
         self.film_main = None                 # 主要那疊在地上的位置（只有帶路時）
         self.near_piece = None
         self.near_nailong = False             # 站在大草坪的音符旁邊
-        self.pending = []                     # 要在地圖迴圈裡處理的事：("dialogue", 名稱) / ("puzzle",) / ("nailong",)
+        self.pending = []                     # 要在地圖迴圈裡處理的事：("dialogue", 名稱) / ("puzzle",) / ("nailong",) / ("selfie",)
         if isinstance(start, (tuple, list)):
             sx, sy = start
         else:
@@ -484,6 +489,9 @@ class CampusMap:
             self.entered = name
             self.done = True
             return
+        if name == SELFIE_DOOR:
+            self.pending.append(("selfie",))
+            return
         self._say(COMPANION_LINES if self.guides else NOT_TARGET_TEXT)
 
     # ---- 底片碎片 ----
@@ -598,6 +606,7 @@ class CampusMap:
             fbob = 1 if self.guide_moving and int(self.time * 10 + i * 3) % 2 else 0
             actors.append((fy, lambda s, img=img, fx=fx, fy=fy, b=fbob: self._draw_actor(s, img, fx, fy, b)))
         actors.append((NAILONG_SPOT[1], self._draw_nailong))   # 大草坪的音符跟角色一起依腳底 y 排前後
+        actors.append((self.m["doors"][SELFIE_DOOR]["y"], self._draw_selfie))
         return sorted(actors, key=lambda a: a[0])
 
     def draw(self, canvas):
@@ -679,6 +688,40 @@ class CampusMap:
                     (stem.right + 6, stem.y + 30)]
             pygame.draw.polygon(canvas, color, flag)
 
+    def _selfie_rect(self):
+        d = self.m["doors"][SELFIE_DOOR]
+        sx, sy = self._to_screen(d["x"], d["y"])
+        bob = math.sin(self.time * 4 + 1.5) * 8
+        r = pygame.Rect(0, 0, 76, 56)
+        r.midbottom = (sx, sy - 16 + bob)
+        return r
+
+    def selfie_at_screen(self, pos):
+        """滑鼠點到綜四門口的相機（要站在門口旁邊、而且綜四不是目的地才算）。"""
+        return (self.near is not None and self.near["name"] == SELFIE_DOOR and SELFIE_DOOR not in self.targets
+                and self._selfie_rect().inflate(40, 40).collidepoint(pos))
+
+    def _draw_selfie(self, canvas):
+        """綜四門口上方一跳一跳、會發光的粉紅色相機。"""
+        r = self._selfie_rect()
+        if not canvas.get_rect().colliderect(r.inflate(200, 200)):
+            return
+        glow = 0.5 + 0.5 * math.sin(self.time * 5 + 1.5)
+        rad = int(56 + 14 * glow)
+        halo = pygame.Surface((rad * 2, rad * 2), pygame.SRCALPHA)
+        pygame.draw.circle(halo, (*SELFIE_COLOR, int(50 + 60 * glow)), (rad, rad), rad)
+        canvas.blit(halo, (r.centerx - rad, r.centery - rad))
+        body = pygame.Rect(r.x, r.y + 12, r.w, r.h - 12)               # 機身＋上面的觀景窗凸起
+        bump = pygame.Rect(r.x + 14, r.y + 2, 26, 16)
+        for color, grow in ((OUTLINE, 5), (SELFIE_COLOR, 0)):
+            pygame.draw.rect(canvas, color, bump.inflate(grow * 2, grow * 2), border_radius=4)
+            pygame.draw.rect(canvas, color, body.inflate(grow * 2, grow * 2), border_radius=10)
+        lens = (body.centerx, body.centery)
+        pygame.draw.circle(canvas, OUTLINE, lens, 17)
+        pygame.draw.circle(canvas, (255, 255, 255), lens, 12)
+        pygame.draw.circle(canvas, OUTLINE, lens, 6)
+        pygame.draw.circle(canvas, (255, 240, 120), (body.right - 11, body.y + 9), 4)   # 閃光燈
+
     def _to_screen(self, x, y):
         cx, cy = self._cam_px()
         return x * ZOOM - cx, y * ZOOM - cy
@@ -723,7 +766,8 @@ class CampusMap:
             text, color = FILM_PICK_TEXT, ACCENT
         elif self.near_nailong:
             text, color = NAILONG_PROMPT, ACCENT
-        elif self.near and self.near["name"] in self.targets:     # 只有目的地的門口才有提示
+        elif self.near and (self.near["name"] in self.targets      # 只有目的地（和綜四彩蛋）的門口才有提示
+                            or self.near["name"] == SELFIE_DOOR):
             text, color = f"按 E 進入{self.near['name']}", ACCENT
         if text:
             surf = self.fonts["prompt"].render(text, False, color)
@@ -780,6 +824,9 @@ def _run_pending(scene):
         elif item[0] == "nailong":
             from scenes.rhythm_game import play_nailong_event
             play_nailong_event()
+        elif item[0] == "selfie":
+            from scenes.blackboard_photo import play_blackboard_photo
+            play_blackboard_photo()
         music.play(BGM)
         pygame.key.stop_text_input()
         pygame.event.clear()
@@ -830,6 +877,8 @@ def walk_to(target, start=None, companions=False, objective=None, screen=None, f
                     scene.pick_piece()                    # 點靠近的碎片：撿起來，不走過去
                 elif pos and scene.nailong_at_screen(pos):
                     scene.pending.append(("nailong",))
+                elif pos and scene.selfie_at_screen(pos):
+                    scene.pending.append(("selfie",))
                 else:
                     pointer = pos
             elif event.type == pygame.MOUSEMOTION:

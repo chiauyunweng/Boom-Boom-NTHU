@@ -95,6 +95,11 @@ def _alchemy_chapter():
     return play_alchemy_chapter()
 
 
+def _selfie():
+    from scenes.blackboard_photo import play_blackboard_photo
+    return play_blackboard_photo()             # 對話＋小遊戲
+
+
 # (指令名稱, 選單文字, 函式)
 LEVELS = [
     ("findroom", "上機考｜找教室（八皇后）", _find_room),
@@ -110,6 +115,7 @@ LEVELS = [
     ("alchemy", "化學館｜配對＋華容道（材料全有）", _alchemy_all),
     ("alchemy0", "化學館｜配對＋華容道（沒有材料）", _alchemy_none),
     ("alchemychapter", "化學館｜整章（含大地圖、回去釣魚）", _alchemy_chapter),
+    ("selfie", "綜四｜黑板前自拍", _selfie),
 ]
 
 ROW_H, ROW_W = 72, 900
