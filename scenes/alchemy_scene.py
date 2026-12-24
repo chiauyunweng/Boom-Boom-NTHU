@@ -622,19 +622,45 @@ def run_alchemy(items=None):
         pygame.display.flip()
 
 
-def play_alchemy_chapter(items=None, on_items_changed=None):
+# 拼好底片後找化學館：第一次走進化學館之前不出箭頭，任務欄固定是 CHEM_OBJECTIVE；
+# 待在大地圖上的時間累計（去釣魚不算、回來接著算）到了就在任務欄下方出現提示
+CHEM_OBJECTIVE = "前往底片上的地點"
+CHEM_HINTS = [
+    (60, "打開底片，跟地圖上的建築比比看。"),
+    (120, "底片上的那棟樓是化學館。"),
+]
+
+
+def play_alchemy_chapter(items=None, on_items_changed=None, start="湖畔碼頭", find_first=True):
     """化學館整章：劇情 → 小遊戲 → 依結果播放結局。成功回傳 True。
-    缺材料時可以回成功湖補釣；補釣後呼叫 on_items_changed(新的物品名稱 list)（main.py 用來存檔）。"""
+    缺材料時可以回成功湖補釣；補釣後呼叫 on_items_changed(新的物品名稱 list)（main.py 用來存檔）。
+    start：大地圖起點（門口名稱或 (x, y)）。
+    find_first：第一次走進化學館之前不出箭頭、任務欄寫 CHEM_OBJECTIVE、時間到給 CHEM_HINTS 提示。"""
+    from scenes import campus_map
     from scenes.campus_map import walk_to
     from scenes import fishing_scene
     from scenes.fishing_scene import play_fishing
+
+    finding = find_first           # 還沒找到化學館（第一次走進去之前）
+    elapsed = 0.0                  # 找化學館時累計待在大地圖上的秒數
+
+    def walk(order, start, objective):
+        nonlocal finding, elapsed
+        if not finding:                            # film=True：左下角有「底片」按鈕可以看拼好的底片
+            return walk_to(order, start=start, objective=objective, film=True)
+        result = walk_to(order, start=start, objective=CHEM_OBJECTIVE, arrow_delay={"化學館": float("inf")},
+                         hints=CHEM_HINTS, hint_elapsed=elapsed, film=True)
+        elapsed += campus_map.last_elapsed
+        if result == "化學館":
+            finding = False
+        return result
 
     def campus(start, first, objective=None):
         """校園大地圖：化學館、湖畔碼頭都能進（first 是主要目的地，箭頭兩邊都有）。
         走進湖畔碼頭 → 補釣（已有的物品不會再釣到）→ 回到大地圖；走進化學館才結束。"""
         nonlocal items
         order = [first] + [d for d in ("化學館", "湖畔碼頭") if d != first]
-        while walk_to(order, start=start, objective=objective) == "湖畔碼頭":
+        while walk(order, start, objective) == "湖畔碼頭":
             music.play("lake")
             items = [it["name"] for it in play_fishing(show_instructions=False, owned=items)]
             if on_items_changed:
@@ -645,7 +671,7 @@ def play_alchemy_chapter(items=None, on_items_changed=None):
         music.play("lab")
 
     play_dialogue("alchemy_find_clue")
-    campus("湖畔碼頭", "化學館")                    # 校園地圖：從成功湖走到化學館（也可以回去再釣）
+    campus(start, "化學館")                        # 找化學館（finding 時不出箭頭、給提示）；也可以回去再釣
     play_dialogue("alchemy_enter")
     play_dialogue("alchemy_device", events={"show_manual": show_manual})
     while (result := run_alchemy(items)) in ("fish", "map"):

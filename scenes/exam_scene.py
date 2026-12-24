@@ -9,7 +9,7 @@
         超時                  → 記一次失敗（見下）
         找到正確座位          → puzzle_find_room_correct（播到「發現紙條」時彈出紙條：OJ 帳號＋對折才看得出的密碼）
                               → [NTHU OJ（scenes/nthu_oj.py）COMPUTER_SEC 秒：登入 → Contest 選題 → 修 bug → Submit]
-        All Accepted          → puzzle_succeed → 獲得「文件」道具
+        All Accepted          → puzzle_succeed → 舊紙地圖一筆畫解謎（scenes/euler_map.py）→ 獲得「文件」道具
         超時                  → 記一次失敗（見下）；登入失敗、Not Accepted 都不算失敗，可以一直重試
     失敗累計達 TLE_ENDING_FAILS 次（目前 1 次）→ 回傳 None，由 main.py 播 TLE 結局；
     未達次數 → puzzle_fail → 按鈕重來（找教室失敗：重新找教室；OJ 超時：回到拿到紙條處）
@@ -26,6 +26,7 @@ import pygame
 from scenes import music, sfx
 from scenes.alchemy_scene import _panel
 from scenes.eight_queens import generate_rooms, nearest_conflict
+from scenes.euler_map import run_euler_map
 from scenes.dialogue_scene import (
     ASSET_DIR, FONT_ANTIALIAS, SCREEN_H, SCREEN_W, _make_font, _present, _wrap,
     get_virtual_screen, get_virtual_snapshot, handle_window_event, init_display,
@@ -1008,7 +1009,7 @@ def play_exam_chapter(fails=0, on_fail=None):
             play_dialogue("puzzle_find_room_correct", events={"show_note": show_note})
             if run_computer():
                 play_dialogue("puzzle_succeed")
-                show_item_acquired()
+                run_euler_map()        # 舊紙地圖一筆畫解謎，答對（成功湖）才接後面劇情
                 return {"name": DOC_NAME, "text": DOC_TEXT}
             if fail(BG_COMPUTER, "重新解謎"):      # 超時
                 return None

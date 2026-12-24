@@ -24,7 +24,7 @@ from pathlib import Path
 
 import pygame
 
-from scenes import music
+from scenes import music, sfx
 from scenes.dialogue_scene import (
     SCREEN_H, SCREEN_W, _make_font, _present, get_virtual_screen, handle_window_event,
     screen_to_virtual,
@@ -88,12 +88,27 @@ PIN_EDGE = (110, 0, 6)            # 外框
 
 # 巧巧和牛排帶路時，在不是目標的門口按 E
 COMPANION_LINES = "牛排：汪！不是這裡啦！成功湖在南邊！"
+# 沒有狗帶路時，在不是目標的門口按 E（每個門口都一樣，才不會洩漏哪棟是答案）
+NOT_TARGET_TEXT = "現在還不用進去"
+
+# 底片碎片（scenes/film_puzzle.py）
+FILM_MAIN_AT = 0.45               # 主要那疊放在帶路路線的哪裡（0 = 起點，1 = 終點）
+FILM_AUTO_RADIUS = 14             # 主要那疊：走到這麼近自動撿起
+FILM_PICK_RADIUS = 22             # 散落的碎片：離多近可以按 E／點它撿起
+FILM_ICON = 16                    # 地上碎片的大小（地圖像素）
+FILM_BUTTON = pygame.Rect(0, 0, 96, 96)
+FILM_BUTTON.bottomleft = (24 + 190, SCREEN_H - 24)   # 左邊留給「底片 n/16」文字
+FILM_SOLVED = "__film_solved__"   # walk_to 的回傳值：在大地圖上把底片拼好了
+FILM_PICK_TEXT = "按 E 撿起底片碎片（也可以點它）"
+FILM_GOT_TEXT = "獲得底片碎片（{n}/16）"
+FILM_OBJECTIVE = "找齊散落的底片碎片（{n}/16）"
+FILM_OBJECTIVE_DONE = "拼好底片，看看上面是哪裡"
 
 # 每個目標的任務說明
 OBJECTIVES = {
-    "台達館": "上機考快開始了！前往台達館（資工系館）",
+    "劉炯朗館": "上機考快開始了！前往劉炯朗館",
     "湖畔碼頭": "跟著巧巧和牛排，前往成功湖的湖畔碼頭",
-    "化學館": "紙條上的線索指向化學館，偷偷過去吧",
+    "化學館": "帶著材料前往化學館",
 }
 # --------------------------------------------
 
@@ -312,18 +327,30 @@ class Mover:
 
 # ---------------- 場景 ----------------
 class CampusMap:
-    def __init__(self, target, start=None, companions=False, objective=None):
+    def __init__(self, target, start=None, companions=False, objective=None, film=False, arrow_delay=None,
+                 hints=None, hint_elapsed=0.0):
         self.m = _load_map()
         self.targets = [target] if isinstance(target, str) else list(target)
         self.target = self.targets[0]         # 主要目的地（任務文字、帶路的狗用這個）
         self.entered = None                   # 最後走進哪個目的地
         self.objective = objective or OBJECTIVES.get(self.target, f"前往{self.target}")
-        door = self.m["doors"].get(start) if start else None
-        sx, sy = (door["x"], door["y"]) if door else (self.m["start"]["x"], self.m["start"]["y"])
+        self.arrow_delay = arrow_delay or {}  # {目的地: 幾秒後才出現箭頭}（inf = 不出現）
+        self.hints = hints or []              # [(累計秒數, 提示)]：時間到了在任務欄下方顯示最新的一個
+        self.hint_elapsed = hint_elapsed      # 之前已經在大地圖上待了幾秒（這次接著算）
+        self.film = film                      # 顯示／撿底片碎片、左下角「底片」按鈕
+        self.film_main = None                 # 主要那疊在地上的位置（只有帶路時）
+        self.near_piece = None
+        self.pending = []                     # 要在地圖迴圈裡處理的事：("dialogue", 名稱) / ("puzzle",)
+        if isinstance(start, (tuple, list)):
+            sx, sy = start
+        else:
+            door = self.m["doors"].get(start) if start else None
+            sx, sy = (door["x"], door["y"]) if door else (self.m["start"]["x"], self.m["start"]["y"])
         self.hero = Mover(self._blocked, sx, sy)
         self.view_w, self.view_h = SCREEN_W / ZOOM, SCREEN_H / ZOOM
         self.cam = [0.0, 0.0]
         self.near = None
+        self.mouse = (0, 0)
         self.say_text, self.say_until = None, 0
         self.done = False
         self.time = 0.0
@@ -339,6 +366,8 @@ class CampusMap:
             self.guide_moving = False
             self.guide_arrived = False
             self.next_bark = 0
+            if film:
+                self.film_main = self._path_point(self.path_len[-1] * FILM_MAIN_AT)[0]
         self.fonts = {k: _make_font(v) for k, v in (
             ("obj", OBJECTIVE_SIZE), ("label", LABEL_SIZE), ("prompt", PROMPT_SIZE), ("hint", HINT_SIZE))}
         self.hint_surf = None
@@ -433,6 +462,9 @@ class CampusMap:
 
     # ---- 輸入 ----
     def try_enter(self):
+        if self.near_piece is not None:
+            self.pick_piece()
+            return
         if not self.near:
             return
         name = self.near["name"]
@@ -440,8 +472,57 @@ class CampusMap:
             self.entered = name
             self.done = True
             return
-        if self.guides:
-            self._say(COMPANION_LINES)
+        self._say(COMPANION_LINES if self.guides else NOT_TARGET_TEXT)
+
+    # ---- 底片碎片 ----
+    def _pieces_on_ground(self):
+        """回傳 [(名稱, x, y, 碎片編號)]：還沒撿的碎片。散落的 4 塊要先撿到主要那疊才會出現。"""
+        from scenes import film_puzzle as fp
+        if not self.film:
+            return []
+        out = []
+        if not fp.state["main"]:
+            if self.film_main:
+                out.append(("main", *self.film_main, None))     # None = 整疊（畫整張底片縮圖）
+            return out
+        for i, (x, y, tile) in enumerate(fp.state["spots"]):
+            if i not in fp.state["found"]:
+                out.append((i, x, y, tile))
+        return out
+
+    def pick_piece(self, name=None):
+        from scenes import film_puzzle as fp
+        name = self.near_piece if name is None else name
+        if name == "main":
+            fp.collect_main()
+            self.pending.append(("dialogue", "film_first_piece"))   # 對話中「這是……底片？」之後在畫面中央展示底片
+        else:
+            fp.collect(name)
+        self.near_piece = None
+        sfx.play("pickup")
+        self._say(FILM_GOT_TEXT.format(n=fp.count()))
+        if fp.complete() and not fp.state["solved"]:
+            self.pending.append(("puzzle",))
+
+    def piece_at_screen(self, pos):
+        """滑鼠點到的碎片（只有靠近的那塊能點）。"""
+        if self.near_piece is None:
+            return None
+        for name, x, y, _ in self._pieces_on_ground():
+            if name == self.near_piece:
+                sx, sy = self._to_screen(x, y)
+                r = pygame.Rect(0, 0, FILM_ICON * ZOOM + 40, FILM_ICON * ZOOM + 40)
+                r.center = (sx, sy - FILM_ICON * ZOOM // 2)
+                if r.collidepoint(pos):
+                    return name
+        return None
+
+    def current_objective(self):
+        if self.film and not self.guides:
+            from scenes import film_puzzle as fp
+            if not fp.state["solved"]:
+                return FILM_OBJECTIVE_DONE if fp.complete() else FILM_OBJECTIVE.format(n=fp.count())
+        return self.objective
 
     def update(self, dt, pointer, run):
         self.time += dt
@@ -462,6 +543,14 @@ class CampusMap:
         self.hero.step(dt, dx, dy, run)
         if self.guides:
             self._update_guides(dt)
+        self.near_piece = None
+        for name, x, y, _ in self._pieces_on_ground():
+            dist = math.hypot(x - self.hero.x, y - self.hero.y)
+            if name == "main" and dist < FILM_AUTO_RADIUS:
+                self.pick_piece("main")                 # 必經路上的那疊：走到就自動撿起
+                break
+            if name != "main" and dist < FILM_PICK_RADIUS:
+                self.near_piece = name
         self.near = min(
             (d for d in self.m["doors"].values()
              if math.hypot(d["x"] - self.hero.x, d["y"] - self.hero.y) < DOOR_RADIUS),
@@ -500,6 +589,7 @@ class CampusMap:
     def draw(self, canvas):
         cx, cy = self._cam_px()
         canvas.blit(self.m["ground"], (0, 0), pygame.Rect(cx, cy, SCREEN_W, SCREEN_H))
+        self._draw_pieces(canvas)                       # 地上的碎片在角色、建築下面
         actors = self._actors()
         ai = 0
         screen_rect = canvas.get_rect()
@@ -513,6 +603,36 @@ class CampusMap:
         for _, draw in actors[ai:]:
             draw(canvas)
         self._draw_hud(canvas)
+
+    def _draw_pieces(self, canvas):
+        """地上的底片碎片：一閃一閃的光芒＋碎片小圖。"""
+        from scenes import film_puzzle as fp
+        for name, x, y, tile in self._pieces_on_ground():
+            sx, sy = self._to_screen(x, y)
+            if not (-100 < sx < SCREEN_W + 100 and -100 < sy < SCREEN_H + 100):
+                continue
+            size = FILM_ICON * ZOOM
+            key = ("film_tile", tile, size)
+            if key not in _cache:
+                _cache[key] = (fp.tile_image(tile, size) if tile is not None
+                               else pygame.transform.scale(fp._load_image(), (size, size)))
+            bob = math.sin(self.time * 3 + x) * 4
+            cy = sy - size // 2 + bob
+            glow = 0.5 + 0.5 * math.sin(self.time * 5 + y)
+            r = int(size * (0.9 + 0.35 * glow))
+            halo = pygame.Surface((r * 2, r * 2), pygame.SRCALPHA)
+            pygame.draw.circle(halo, (255, 240, 170, int(60 + 80 * glow)), (r, r), r)
+            canvas.blit(halo, (sx - r, cy - r))
+            img = _cache[key]
+            rect = img.get_rect(center=(sx, cy))
+            pygame.draw.rect(canvas, OUTLINE, rect.inflate(8, 8))
+            canvas.blit(img, rect)
+            for k in range(4):                                  # 十字星光
+                a = self.time * 2 + k * math.pi / 2
+                L = size * (0.75 + 0.3 * glow)
+                pygame.draw.line(canvas, (255, 250, 210), (sx, cy),
+                                 (sx + math.cos(a) * L, cy + math.sin(a) * L), 3)
+            canvas.blit(img, rect)
 
     def _to_screen(self, x, y):
         cx, cy = self._cam_px()
@@ -532,20 +652,30 @@ class CampusMap:
                 canvas.blit(surf, surf.get_rect(center=(sx, sy)))
 
         # 目標門口：上下跳動的箭頭；目標不在畫面內時，畫面邊緣顯示指向它的箭頭
-        for name in self.targets:
-            self._draw_target_arrow(canvas, self.m["doors"][name])
+        # 只有主要目的地（targets 的第一個）有箭頭；其他目的地可以進，但不一直指著它
+        if self.time >= self.arrow_delay.get(self.target, 0):
+            self._draw_target_arrow(canvas, self.m["doors"][self.target])
 
         # 任務（上方中央；左上角是音量鈕、劇情進度、回到標題）
-        obj = self.fonts["obj"].render("目標：" + self.objective, False, ACCENT)
+        obj = self.fonts["obj"].render("目標：" + self.current_objective(), False, ACCENT)
         rect = obj.get_rect(midtop=(SCREEN_W // 2, 28)).inflate(56, 28)
         self._panel(canvas, rect)
         canvas.blit(obj, obj.get_rect(center=rect.center))
+        total = self.hint_elapsed + self.time
+        hint = next((h for sec, h in reversed(self.hints) if total >= sec), None)
+        if hint:                                                  # 提示：任務欄下方常駐一行
+            hs = self.fonts["prompt"].render("提示：" + hint, False, TEXT)
+            hr = hs.get_rect(midtop=(SCREEN_W // 2, rect.bottom + 14)).inflate(44, 20)
+            self._panel(canvas, hr)
+            canvas.blit(hs, hs.get_rect(center=hr.center))
 
         # 門口提示／說的話
         now = pygame.time.get_ticks()
         text = None
         if self.say_text and now < self.say_until:
             text, color = self.say_text, TEXT
+        elif self.near_piece is not None:
+            text, color = FILM_PICK_TEXT, ACCENT
         elif self.near and self.near["name"] in self.targets:     # 只有目的地的門口才有提示
             text, color = f"按 E 進入{self.near['name']}", ACCENT
         if text:
@@ -557,6 +687,14 @@ class CampusMap:
         if self.hint_surf is None:
             self.hint_surf = _outlined(self.fonts["hint"], HINT, TEXT, 2)
         canvas.blit(self.hint_surf, self.hint_surf.get_rect(bottomright=(SCREEN_W - 40, SCREEN_H - 26)))
+
+        if self.film_button_shown():
+            from scenes import film_puzzle as fp
+            fp.draw_film_button(canvas, FILM_BUTTON, FILM_BUTTON.collidepoint(self.mouse), self.fonts["hint"])
+
+    def film_button_shown(self):
+        from scenes import film_puzzle as fp
+        return self.film and fp.state["main"]
 
     def _draw_target_arrow(self, canvas, door):
         tx, ty = self._to_screen(door["x"], door["y"])
@@ -578,14 +716,38 @@ class CampusMap:
             pygame.draw.polygon(canvas, ACCENT, rot, 6)
 
 
-def walk_to(target, start=None, companions=False, objective=None, screen=None):
+last_pos = None                   # 最近一次 walk_to 結束時矮為方的位置（地圖座標）
+last_elapsed = 0.0                # 最近一次 walk_to 在大地圖上待了幾秒
+
+
+def _run_pending(scene):
+    """撿到碎片後要做的事（在地圖迴圈外播對話／開拼圖），做完回到地圖。"""
+    from scenes import film_puzzle as fp
+    from scenes.dialogue_scene import play_dialogue
+    while scene.pending:
+        item = scene.pending.pop(0)
+        if item[0] == "dialogue":
+            play_dialogue(item[1], events={"show_film": fp.show_acquired})
+        elif item[0] == "puzzle" and fp.run_film_view():
+            scene.entered, scene.done = FILM_SOLVED, True
+        music.play(BGM)
+        pygame.key.stop_text_input()
+        pygame.event.clear()
+
+
+def walk_to(target, start=None, companions=False, objective=None, screen=None, film=False, arrow_delay=None,
+            hints=None, hint_elapsed=0.0):
     """顯示校園地圖，直到玩家走到 target 門口並按 E。target / start 是 map.json doors 的 name。
-    target 也可以是 list（多個目的地，都會有箭頭）：回傳玩家走進的那一個名稱。
-    companions：巧巧和牛排在前面帶路（走向 list 的第一個）。objective：上方的任務文字（預設看 OBJECTIVES）。"""
+    target 也可以是 list（多個目的地都能進，只有第一個有箭頭）：回傳玩家走進的那一個名稱。
+    companions：巧巧和牛排在前面帶路（走向 list 的第一個）。objective：上方的任務文字（預設看 OBJECTIVES）。
+    start 也可以是 (x, y) 地圖座標。film：底片碎片＋「底片」按鈕（在地圖上拼好底片時回傳 FILM_SOLVED）。
+    arrow_delay：{目的地: 秒數}，過了這麼久才出現箭頭（float("inf") = 不出現）。
+    hints：[(秒數, 提示)]，hint_elapsed + 這次待的時間到了就在任務欄下方顯示。"""
     if not pygame.get_init():
         pygame.init()
     screen = screen or pygame.display.get_surface()
-    scene = CampusMap(target, start, companions, objective)
+    global last_pos, last_elapsed
+    scene = CampusMap(target, start, companions, objective, film, arrow_delay, hints, hint_elapsed)
     canvas = get_virtual_screen()
     clock = pygame.time.Clock()
     music.play(BGM)
@@ -605,21 +767,45 @@ def walk_to(target, start=None, companions=False, objective=None, screen=None):
                 if not (event.key == pygame.K_RETURN and event.mod & pygame.KMOD_ALT):
                     scene.try_enter()
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                pointer = screen_to_virtual(event.pos)
-            elif event.type == pygame.MOUSEMOTION and pointer is not None:
-                pointer = screen_to_virtual(event.pos, clamp=True)
+                pos = screen_to_virtual(event.pos)
+                if pos and scene.film_button_shown() and FILM_BUTTON.collidepoint(pos):
+                    from scenes import film_puzzle as fp
+                    sfx.play("paper")
+                    if fp.run_film_view():
+                        scene.entered, scene.done = FILM_SOLVED, True
+                    music.play(BGM)
+                    pygame.event.clear()
+                    pointer = None
+                elif pos and scene.piece_at_screen(pos) is not None:
+                    scene.pick_piece()                    # 點靠近的碎片：撿起來，不走過去
+                else:
+                    pointer = pos
+            elif event.type == pygame.MOUSEMOTION:
+                scene.mouse = screen_to_virtual(event.pos, clamp=True)
+                if pointer is not None:
+                    pointer = scene.mouse
             elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
                 pointer = None
             elif event.type == pygame.WINDOWFOCUSLOST:
                 pointer = None
 
+        if scene.done:
+            break
         run = bool(pygame.key.get_mods() & pygame.KMOD_SHIFT)
         scene.update(dt, pointer, run)
+        if scene.pending:
+            _run_pending(scene)
+            pointer = None
+            clock.tick()
+            if scene.done:
+                break
         scene.draw(canvas)
         _present(pygame.display.get_surface(), canvas)
         pygame.display.flip()
 
     pygame.event.clear()
+    last_pos = (scene.hero.x, scene.hero.y)
+    last_elapsed = scene.time
     return scene.entered
 
 

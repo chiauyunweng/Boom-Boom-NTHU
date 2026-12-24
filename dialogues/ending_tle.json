@@ -12,7 +12,7 @@
     {
       "speaker": "",
       "speaker_id": null,
-      "text": "（第五次 TLE。矮為方已經不想再看到了……）",
+      "text": "（TLE。時間到了，程式還是跑不完……）",
       "sfx": "fail_jingle"
     },
     {
@@ -28,7 +28,7 @@
     {
       "speaker": "助教",
       "speaker_id": "TA",
-      "text": "你前面四次也都是這樣說的。"
+      "text": "大家都是這樣說的。"
     },
     {
       "speaker": "矮為方",

@@ -1,0 +1,31 @@
+{
+  "dialogue_id": "film_complete",
+  "original_id": "film_complete",
+  "bg": "bg_dlg_go_alchemy",
+  "bgm": "campus",
+  "characters": [
+    "short_and_square"
+  ],
+  "lines": [
+    {
+      "speaker": "",
+      "speaker_id": null,
+      "text": "（底片背面的字跡，在拼好之後終於連成一句完整的話。）"
+    },
+    {
+      "speaker": "矮為方",
+      "speaker_id": "short_and_square",
+      "text": "「材料準備好，就來這裡吧。」……原來是要我在這裡組裝炸彈！"
+    },
+    {
+      "speaker": "矮為方",
+      "speaker_id": "short_and_square",
+      "text": "好！只要找到這棟樓，清華大學就——"
+    },
+    {
+      "speaker": "矮為方",
+      "speaker_id": "short_and_square",
+      "text": "……不過這棟樓在哪裡？"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 """左上角的「劇情進度」：點分支圖示展開劇情分支圖，點已過完的章節／結局可以直接跳過去。
 
-    開場 ── 上機考 ── 釣魚 ── 化學館 ─┬─ 成功結局
+    開場 ── 上機考 ── 釣魚 ── 找底片 ── 化學館 ─┬─ 成功結局
               │                        └─ 失敗結局
               └─ TLE結局（上機考失敗達 exam_scene.TLE_ENDING_FAILS 次，目前 1 次）
 
@@ -18,9 +18,9 @@ from scenes import savegame, sfx, volume
 
 # ---------------- 可調整設定 ----------------
 ICON_RECT = pygame.Rect(108, 24, 72, 72)          # 1920x1080 虛擬座標；音量鈕在 (24, 24)
-PANEL_RECT = pygame.Rect(24, 108, 1250, 430)
+PANEL_RECT = pygame.Rect(24, 108, 1400, 430)
 
-NODE_W, NODE_H, NODE_GAP = 180, 72, 50
+NODE_W, NODE_H, NODE_GAP = 170, 72, 40
 ENDING_W = 200
 GRAPH_Y = 175                                       # 分支圖中線（相對面板）
 ENDING_DY = 52                                      # 化學館兩個結局距中線的距離

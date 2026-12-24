@@ -74,6 +74,7 @@ OVERLAY_ALPHA = 170            # 物品畫面的半透明黑底（0~255）
 # 右上角紅色圖釘按鈕：離開成功湖、打開校園大地圖（左上角是音量等按鈕）；不顯示已釣到／剩餘物品數
 from scenes.campus_map import draw_map_button, map_button_rect
 LEAVE_RECT = map_button_rect("topright")
+FILM_RECT = map_button_rect("bottomright")    # 右下角：底片（撿到碎片之後才出現）
 LEAVE_KEYS = (pygame.K_ESCAPE,)
 
 AUTO_START_AFTER_RETURN = False   # True：回到釣魚畫面且收線動畫結束後，判定線自動開始動
@@ -402,7 +403,9 @@ def play_fishing(screen=None, show_instructions=True, owned=None):
     if screen is None:
         screen = init_display()
 
+    from scenes import film_puzzle
     game = FishingGame(show_instructions, owned)
+    film_font = None
     mouse = (0, 0)
     canvas = get_virtual_screen()
     clock = pygame.time.Clock()
@@ -425,6 +428,12 @@ def play_fishing(screen=None, show_instructions=True, owned=None):
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and \
                     LEAVE_RECT.collidepoint(screen_to_virtual(event.pos) or (-1, -1)):
                 game.leave()
+            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and film_puzzle.state["main"] and \
+                    FILM_RECT.collidepoint(screen_to_virtual(event.pos) or (-1, -1)):
+                sfx.play("paper")
+                film_puzzle.run_film_view()          # 看底片（湊齊了就拼）；拼好的話回大地圖後由 main.py 接劇情
+                pygame.event.clear()
+                clock.tick()
             elif (event.type == pygame.KEYDOWN and event.key == pygame.K_SPACE) or \
                     (event.type == pygame.TEXTINPUT and event.text == " "):
                 space = True            # 同一幀無論收到幾個空白事件，只算一次
@@ -441,6 +450,10 @@ def play_fishing(screen=None, show_instructions=True, owned=None):
         screen = pygame.display.get_surface()
         game.draw(canvas)
         game.draw_leave_button(canvas, LEAVE_RECT.collidepoint(mouse))
+        if film_puzzle.state["main"]:
+            if film_font is None:
+                film_font = _make_font(28)
+            film_puzzle.draw_film_button(canvas, FILM_RECT, FILM_RECT.collidepoint(mouse), film_font)
         _present(screen, canvas)
         pygame.display.flip()
 

@@ -49,6 +49,12 @@ ACHIEVEMENT_DEFS = [
         "title": "好好寫上機考",
         "description": "拖開視窗偷看桌面，結果被後面的助教抓包了！",
     },
+    {
+        # 舊紙地圖（一筆畫）按下「什麼是 Euler path？」時解鎖（euler_map.run_euler_map）
+        "id": "discrete_math",
+        "title": "好好上離散",
+        "description": "在舊紙地圖上查了什麼是 Euler path",
+    },
 ]
 
 # Steam 風格右側滑入通知（Toast）外觀與時間設定

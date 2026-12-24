@@ -1,7 +1,8 @@
 """章節存檔點：每進入一個新章節就自動存檔，標題畫面可「繼續遊戲」。
 
 兩份檔案（都在專案根目錄，已加入 .gitignore）：
-    save.json      這一輪的進度：{"chapter": "fishing", "inventory": [...], "exam_fails": 0}
+    save.json      這一輪的進度：{"chapter": "fishing", "inventory": [...], "exam_fails": 0, "film": {...}}
+                   film 是底片碎片的收集狀態（scenes/film_puzzle.py：撿到哪些、拼好沒有、拼到一半的盤面）
                    成功結局、TLE 結局後刪除；化學館失敗會保留，下次從化學館開頭重來。
                    exam_fails 是這一輪上機考累計失敗次數（達 exam_scene.TLE_ENDING_FAILS 次進 TLE 結局，目前 1 次），中途關掉也會保留。
     progress.json  永久紀錄：{"completed": ["opening", "exam", ...]}
@@ -22,11 +23,12 @@ SAVE_PATH = BASE_DIR / "save.json"
 PROGRESS_PATH = BASE_DIR / "progress.json"
 
 # 章節順序（存檔點）。opening 沒有存檔點：還沒進到上機考就關掉，等於從頭開始
-CHAPTERS = ["opening", "exam", "fishing", "alchemy"]
+CHAPTERS = ["opening", "exam", "fishing", "film", "alchemy"]
 CHAPTER_NAMES = {
     "opening": "開場",
     "exam": "上機考",
     "fishing": "釣魚",
+    "film": "找底片",
     "alchemy": "化學館",
     "ending_succeed": "成功結局",
     "ending_failed": "失敗結局",
@@ -60,7 +62,7 @@ def _write(path, data):
 
 # ---------------- 這一輪的存檔 ----------------
 def load():
-    """回傳 {"chapter": 章節id, "inventory": [道具名稱, ...], "exam_fails": 次數}；
+    """回傳 {"chapter": 章節id, "inventory": [道具名稱, ...], "exam_fails": 次數, "film": 底片碎片狀態或 None}；
     沒有（或壞掉的）存檔回傳 None。"""
     data = _read(SAVE_PATH)
     if not data or data.get("chapter") not in CHAPTERS[1:]:
@@ -69,12 +71,14 @@ def load():
     fails = data.get("exam_fails", 0)
     return {"chapter": data["chapter"],
             "inventory": [str(x) for x in inventory if isinstance(x, str)],
-            "exam_fails": fails if isinstance(fails, int) and fails >= 0 else 0}
+            "exam_fails": fails if isinstance(fails, int) and fails >= 0 else 0,
+            "film": data.get("film") if isinstance(data.get("film"), dict) else None}
 
 
-def save(chapter, inventory=None, exam_fails=0):
-    """進入 chapter 前呼叫：存檔，並把它之前的章節記成「已過完」。"""
-    _write(SAVE_PATH, {"chapter": chapter, "inventory": list(inventory or []), "exam_fails": exam_fails})
+def save(chapter, inventory=None, exam_fails=0, film=None):
+    """進入 chapter 前呼叫：存檔，並把它之前的章節記成「已過完」。film：底片碎片狀態（film_puzzle.dump()）。"""
+    _write(SAVE_PATH, {"chapter": chapter, "inventory": list(inventory or []), "exam_fails": exam_fails,
+                       "film": film})
     idx = CHAPTERS.index(chapter)
     mark_completed(*CHAPTERS[:idx])
 

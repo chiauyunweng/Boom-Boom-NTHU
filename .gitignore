@@ -228,3 +228,5 @@ save.json
 progress.json
 save.tmp
 progress.tmp
+euler_marks.json
+euler_marks.tmp

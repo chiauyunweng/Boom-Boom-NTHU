@@ -3,18 +3,22 @@ import pygame
 import achievements
 from scenes.dialogue_scene import init_display, play_dialogue
 from scenes.alchemy_scene import play_alchemy_chapter
-from scenes.campus_map import walk_to
+from scenes import campus_map
+from scenes.campus_map import FILM_SOLVED, walk_to
 from scenes.fishing_scene import ITEMS as FISHING_ITEMS, play_fishing
 from scenes.exam_scene import play_exam_chapter
 from scenes.title_scene import run_ending, run_title
-from scenes import fishing_scene, progress, savegame, sfx
+from scenes import euler_map, film_puzzle, fishing_scene, music, progress, savegame, sfx
 
 
-def play_game(start_chapter="opening", inventory_names=None, exam_fails=0):
+def play_game(start_chapter="opening", inventory_names=None, exam_fails=0, film=None):
   """從 start_chapter 開始玩完整劇情，回傳達成的結局：True（成功）、False（失敗）、"tle"（TLE 結局）。
-  每進入一個新章節就自動存檔（scenes/savegame.py），標題畫面可從存檔點繼續。"""
+  每進入一個新章節就自動存檔（scenes/savegame.py），標題畫面可從存檔點繼續。
+  film：底片碎片狀態（存檔裡的，film_puzzle.dump() 格式）。"""
   chapter = savegame.CHAPTERS.index(start_chapter)
   inventory_names = list(inventory_names or [])
+  film_puzzle.load(film if chapter >= savegame.CHAPTERS.index("film") else None)
+  film_puzzle.on_change = None
 
   if chapter <= 0:
     progress.set_current("opening")
@@ -32,12 +36,12 @@ def play_game(start_chapter="opening", inventory_names=None, exam_fails=0):
       return play_tle_ending()
 
   # 釣魚：考完從劉炯朗館出發，巧巧和牛排帶路走到成功湖（校園地圖）
-  #   不用釣完全部物品也可以離開；材料不夠的話，化學館裡可以再回來補釣
+  #   路上會自動撿到大部分的底片（film_first_piece）；不用釣完全部物品也可以離開
   if chapter <= 2:
     savegame.save("fishing")
     progress.set_current("fishing")
     play_dialogue("dialogues/fishing_intro.json")
-    walk_to("湖畔碼頭", start="劉炯朗館", companions=True)
+    walk_to("湖畔碼頭", start="劉炯朗館", companions=True, film=True)
     play_dialogue("dialogues/fishing_arrive.json")
     inventory = play_fishing()                                    # 釣完全部、或按「大地圖」返回（之後在大地圖上可以去化學館或回湖畔碼頭）
     inventory_names = [item["name"] for item in inventory]
@@ -46,18 +50,55 @@ def play_game(start_chapter="opening", inventory_names=None, exam_fails=0):
     else:                                                         # 按「大地圖」提早離開
       play_dialogue("dialogues/fishing_leave.json")
 
-  # 化學館 + 結局：find_clue → device → 剪影配對 → 華容道（限時 3 分鐘）
+  # 找底片：在大地圖上撿齊散落的碎片（也可以回湖畔碼頭補釣）→ 拼好底片 → film_complete
+  start = "湖畔碼頭"
+  if chapter <= 3:
+    if not film_puzzle.state["main"]:                             # 從存檔／跳轉進來時，路上那疊已經撿過了
+      film_puzzle.collect_main()
+    inventory_names, start = play_film_chapter(inventory_names)
+
+  # 化學館 + 結局：find_clue → 大地圖找化學館（箭頭晚 60 秒出現）→ device → 剪影配對 → 華容道（限時 3 分鐘）
   #   成功 → alchemy_succeed → ending_succeed；時間到 → alchemy_failed
-  savegame.save("alchemy", inventory_names)
+  film_puzzle.state["solved"] = True
+  film_puzzle.on_change = None
+  savegame.save("alchemy", inventory_names, film=film_puzzle.dump())
   progress.set_current("alchemy")
-  success = play_alchemy_chapter(inventory_names,
-                                 on_items_changed=lambda names: savegame.save("alchemy", names))
+  success = play_alchemy_chapter(inventory_names, start=start,
+                                 on_items_changed=lambda names: savegame.save("alchemy", names, film=film_puzzle.dump()))
   if success:
     savegame.mark_completed("alchemy", "ending_succeed")
     savegame.clear()                                              # 成功結局：這一輪結束
   else:
     savegame.mark_completed("ending_failed")                      # 失敗：存檔留在化學館開頭
   return success
+
+
+def play_film_chapter(inventory_names):
+  """找底片：大地圖上撿齊 4 塊散落的碎片並拼好底片；湖畔碼頭可以回去補釣。
+  回傳 (最新的物品名稱, 拼好時在大地圖上的位置)。撿碎片、拼圖、補釣都會即時存檔。"""
+  names = list(inventory_names)
+
+  def save():
+    savegame.save("film", names, film=film_puzzle.dump())
+
+  film_puzzle.on_change = save
+  save()
+  progress.set_current("film")
+  start, result = "湖畔碼頭", None
+  while not film_puzzle.state["solved"]:
+    result = walk_to(["湖畔碼頭"], start=start, film=True,
+                     arrow_delay={"湖畔碼頭": float("inf")})          # 找底片時不指著成功湖
+    if result == FILM_SOLVED:
+      break
+    music.play("lake")                                            # 走進湖畔碼頭：補釣
+    names = [item["name"] for item in play_fishing(show_instructions=False, owned=names)]
+    save()
+    if fishing_scene.last_fished_out:
+      play_dialogue("dialogues/fishing_quit.json")
+    start = "湖畔碼頭"
+  film_puzzle.on_change = None
+  play_dialogue("dialogues/film_complete.json")
+  return names, campus_map.last_pos if result == FILM_SOLVED else "湖畔碼頭"
 
 
 def play_tle_ending():
@@ -86,12 +127,15 @@ def play_jump(target):
     play_dialogue("dialogues/ending_tle.json")
     achievements.unlock("ta_no_empathy")
     return "tle"
+  if target in ("opening", "exam"):
+    euler_map.clear_marks()                                       # 舊紙地圖上畫過的記號
   if target == "opening":
     savegame.clear()
     return play_game()
   # 跳到後面的章節：前面章節的道具自動補齊（釣魚一定會釣完全部物品）
-  inventory = [name for _, _, name in FISHING_ITEMS] if target == "alchemy" else []
-  return play_game(target, inventory)
+  inventory = [name for _, _, name in FISHING_ITEMS] if target in ("film", "alchemy") else []
+  film = {"main": True, "solved": target == "alchemy"} if target in ("film", "alchemy") else None
+  return play_game(target, inventory, film=film)
 
 
 def _stop_scene_sounds():
@@ -130,10 +174,11 @@ def main():
           break
         if choice == "continue" and (data := savegame.load()):
           print(f"--- 從存檔繼續：{savegame.CHAPTER_NAMES[data['chapter']]} ---")
-          success = play_game(data["chapter"], data["inventory"], data["exam_fails"])
+          success = play_game(data["chapter"], data["inventory"], data["exam_fails"], data["film"])
         else:
           print("--- 遊戲開始 ---")
           savegame.clear()
+          euler_map.clear_marks()
           success = play_game()
       progress.set_current(None)
       if run_ending(success) == "quit":

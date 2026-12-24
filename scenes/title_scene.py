@@ -40,7 +40,7 @@ ENDINGS = {
     "tle": dict(
         label="結局三",
         name="二退程設",
-        text="上機考 TLE 了五次，矮為方只好含淚二退程設。\n清華大學平安無事，毀滅計畫延到下學期重修。",
+        text="上機考 TLE，矮為方只好含淚二退程設。\n清華大學平安無事，毀滅計畫延到下學期重修。",
         bg="bg_game_find_room.png", bgm="office", color=(200, 160, 255)),
 }
 CREDITS = "感謝遊玩！"

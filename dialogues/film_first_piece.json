@@ -1,0 +1,68 @@
+{
+  "dialogue_id": "film_first_piece",
+  "original_id": "film_first_piece",
+  "bg": "bg_dlg_go_fishing",
+  "bgm": "campus",
+  "characters": [
+    "short_and_square"
+  ],
+  "lines": [
+    {
+      "speaker": "",
+      "speaker_id": null,
+      "text": "（牛排突然停下來，對著草叢猛嗅。）",
+      "characters": [
+        "short_and_square",
+        "steak"
+      ],
+      "sfx": "bark"
+    },
+    {
+      "speaker": "牛排",
+      "speaker_id": "steak",
+      "text": "汪！這裡有東西！",
+      "characters": [
+        "short_and_square",
+        "steak"
+      ]
+    },
+    {
+      "speaker": "矮為方",
+      "speaker_id": "short_and_square",
+      "text": "這是……一疊剪碎的底片？",
+      "characters": [
+        "short_and_square",
+        "steak"
+      ],
+      "event": "show_film"
+    },
+    {
+      "speaker": "巧巧",
+      "speaker_id": "choco",
+      "text": "汪汪！好像少了幾片耶！",
+      "characters": [
+        "short_and_square",
+        "choco"
+      ]
+    },
+    {
+      "speaker": "矮為方",
+      "speaker_id": "short_and_square",
+      "text": "真的，缺了四片……剩下的大概被風吹到校園各處了。",
+      "characters": [
+        "short_and_square",
+        "choco"
+      ]
+    },
+    {
+      "speaker": "牛排",
+      "speaker_id": "steak",
+      "text": "先去成功湖吧！路上看到的話再撿！汪！",
+      "characters": [
+        "short_and_square",
+        "steak"
+      ],
+      "sfx": "bark"
+    }
+  ]
+}
