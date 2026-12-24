@@ -35,7 +35,7 @@ ACHIEVEMENT_DEFS = [
         # 抵達 TLE 結局時解鎖（main.py）
         "id": "ta_no_empathy",
         "title": "程設一助教沒有同理心",
-        "description": "在上機關卡出現TLE失敗",
+        "description": "在上機關卡出現 3 次TLE失敗",
     },
     {
         # 上機考 NTHU OJ 登入頁，帳號或密碼輸入 SQL Injection 字串並按 Submit 時解鎖（nthu_oj.run_oj）
@@ -71,7 +71,7 @@ ACHIEVEMENT_DEFS = [
         # 舊紙地圖（一筆畫）把其他地點全部指錯過一次後，才指出正確地點時解鎖（euler_map.run_euler_map）
         "id": "brute_force",
         "title": "窮舉法",
-        "description": "Eular Trail試過所有地點後才找到正確地點",
+        "description": "Euler Trail試過所有地點後才找到正確地點",
     },
     {
         # 校園大地圖綜四門口的「黑板前自拍」三組字都拍到時解鎖（blackboard_photo.play_blackboard_photo）
