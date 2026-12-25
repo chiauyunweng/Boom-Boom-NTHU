@@ -5,14 +5,18 @@
     from scenes.fishing_scene import play_fishing
 
     play_dialogue("fishing_intro")
-    inventory = play_fishing()          # 釣完所有物品後再成功一次，或按右上角「大地圖」（ESC）返回
-    inventory = play_fishing(owned=["DYY的銅板"])   # 從化學館回來補釣：已有的物品不會再釣到
-    play_dialogue("fishing_quit")
+    inventory = play_fishing()          # 湊齊化學館華容道要的物品後再釣起一次（離散數學老師）就結束，或按「大地圖」（ESC）返回
+    inventory = play_fishing(owned=["DYY的銅板", "DYY的銅板"])   # 從化學館回來補釣：帶著已經有的物品
+    if fishing_scene.last_fished_out:   # 湊齊後又釣了一次 → 離散數學老師
+        play_dialogue("fishing_quit")
 
 流程：
     第一階段：SPACE 啟動判定線 → 再按 SPACE 停止 → 播放收線動畫 → 判定
     第二階段：成功 → 顯示物品（按 SPACE 回到第一階段）；失敗 → 顯示「沒釣到東西。」2 秒後自動回到第一階段
-    物品釣完後仍會再釣一次：成功就直接返回（接 fishing_quit）；失敗則照常重來，直到成功。
+    物品可以重複釣到。要釣什麼、各幾個由這一輪化學館的華容道決定（alchemy_scene.required_items()），
+    畫面上不寫出需要什麼；還缺的物品比較容易上鉤（NEED_WEIGHT）。
+    清單全部湊齊時先正常拿到最後一個物品（all_items_collected = True）；湊齊之後「下一次」釣起來的
+    就是離散數學老師 → 直接結束（last_fished_out = True，接 fishing_quit）。進來時就已經湊齊也一樣：下一次釣起就是老師。
     任何時候（收線動畫中除外）都可以按右上角「大地圖」或 ESC 離開，已釣到的物品會帶走。
 
 素材（缺少時會印出警告；判定條三件缺少時用簡易方塊代替，方便先測試）：
@@ -71,7 +75,9 @@ HINT_READY = "按 SPACE 開始移動判定線"
 HINT_MOVING = "按 SPACE 停止判定線"
 OVERLAY_ALPHA = 170            # 物品畫面的半透明黑底（0~255）
 
-# 右上角紅色圖釘按鈕：離開成功湖、打開校園大地圖（左上角是音量等按鈕）；不顯示已釣到／剩餘物品數
+NEED_WEIGHT = 4               # 還沒湊夠數量的物品上鉤機率是其他物品的幾倍
+
+# 右上角紅色圖釘按鈕：離開成功湖、打開校園大地圖（左上角是音量等按鈕）
 from scenes.campus_map import draw_map_button, map_button_rect
 LEAVE_RECT = map_button_rect("topright")
 FILM_RECT = map_button_rect("bottomright")    # 右下角：底片（撿到碎片之後才出現）
@@ -165,7 +171,7 @@ def _load_descriptions():
 
 
 class FishingGame:
-    def __init__(self, show_instructions=True, owned=None):
+    def __init__(self, show_instructions=True, owned=None, needed=None):
         # --- 素材 ---
         self.bg_sky = _load("bg_game_sky")
         self.bg_cloud = _load("bg_game_move_cloud")
@@ -188,10 +194,12 @@ class FishingGame:
         descriptions = _load_descriptions()
         all_items = [{"id": i, "image": _load(img), "name": n, "description": descriptions.get(n, "")}
                      for i, img, n in ITEMS]
-        owned = set(owned or [])
-        self.items = [it for it in all_items if it["name"] not in owned]          # 還沒釣到的
-        self.inventory = [{"id": it["id"], "name": it["name"], "description": it["description"]}
-                          for it in all_items if it["name"] in owned]           # 之前已經釣到的
+        by_name = {it["name"]: it for it in all_items}
+        self.items = all_items                                                 # 每次都從全部物品裡釣（可以重複）
+        self.inventory = [{"id": by_name[n]["id"], "name": n, "description": by_name[n]["description"]}
+                          for n in (owned or []) if n in by_name]               # 之前已經釣到的（可重複）
+        self.needed = dict(needed or {})                                       # {物品名稱: 需要幾個}
+        self.all_items_collected = self.complete()          # True：下一次釣起來的就是離散數學老師
         self.current = None
 
         # --- 文字 ---
@@ -217,11 +225,21 @@ class FishingGame:
         self.rod_t = 0.0
         self.fail_timer = 0
         self.done = False
-        self.fished_out = False       # True：全部釣完後又成功釣了一次（→ 接離散數學老師 fishing_quit）
+        self.fished_out = False       # True：這次剛好湊齊華容道要的物品（→ 接離散數學老師 fishing_quit）
         self._reset_phase1()
         self.state = INTRO if show_instructions else READY
 
     # ---------- 第一階段 ----------
+    # ---------- 要釣的物品 ----------
+    def count(self, name):
+        return sum(it["name"] == name for it in self.inventory)
+
+    def complete(self):
+        return bool(self.needed) and all(self.count(n) >= k for n, k in self.needed.items())
+
+    def _weight(self, item):
+        return NEED_WEIGHT if self.count(item["name"]) < self.needed.get(item["name"], 0) else 1
+
     def _reset_phase1(self):
         lo = self.bar_rect.top + self.arc
         hi = self.bar_rect.bottom - self.arc - self.range_h
@@ -247,14 +265,14 @@ class FishingGame:
 
     # ---------- 第二階段 ----------
     def on_success(self):
-        if not self.items:            # 物品已釣完：這次成功就直接結束遊戲
+        if self.all_items_collected:  # 材料湊齊之後再釣起來的：離散數學老師（直接結束，接 fishing_quit）
             sfx.stop_fisherman_sound()
             self.fished_out = True
             self.done = True
             return
-        item = random.choice(self.items)
-        self.items.remove(item)
+        item = random.choices(self.items, weights=[self._weight(it) for it in self.items])[0]
         self.inventory.append({"id": item["id"], "name": item["name"], "description": item["description"]})
+        self.all_items_collected = self.complete()
         self.current = item
         self._build_item_surfs(item)
         self.state = ITEM
@@ -394,10 +412,15 @@ class FishingGame:
             target.blit(self.intro_start, self.intro_start.get_rect(midtop=(SCREEN_W // 2, y)))
 
 
-def play_fishing(screen=None, show_instructions=True, owned=None):
-    """進行釣魚遊戲，回傳 inventory（list of {"id","name","description"}，包含 owned）。
-    show_instructions：一開始顯示操作說明。owned：已經有的物品名稱（不會再釣到）。
-    釣完全部再成功一次、或玩家按「大地圖」（ESC）時返回。"""
+
+def play_fishing(screen=None, show_instructions=True, owned=None, needed=None):
+    """進行釣魚遊戲，回傳 inventory（list of {"id","name","description"}，包含 owned，可重複）。
+    show_instructions：一開始顯示操作說明。owned：已經有的物品名稱 list（可重複）。
+    needed：{物品名稱: 需要幾個}（None = 這一輪化學館華容道的 alchemy_scene.required_items()）。
+    湊齊 needed 之後又成功釣起一次（＝離散數學老師）、或玩家按「大地圖」（ESC）時返回。"""
+    if needed is None:
+        from scenes.alchemy_scene import required_items
+        needed = required_items()
     if not pygame.get_init():
         pygame.init()
     screen = screen or pygame.display.get_surface()
@@ -405,7 +428,7 @@ def play_fishing(screen=None, show_instructions=True, owned=None):
         screen = init_display()
 
     from scenes import film_puzzle
-    game = FishingGame(show_instructions, owned)
+    game = FishingGame(show_instructions, owned, needed)
     film_font = None
     mouse = (0, 0)
     canvas = get_virtual_screen()
@@ -463,7 +486,7 @@ def play_fishing(screen=None, show_instructions=True, owned=None):
     return game.inventory
 
 
-# 最近一次 play_fishing 是怎麼結束的：True = 全部釣完後又釣了一次（該播離散數學老師 fishing_quit）；
+# 最近一次 play_fishing 是怎麼結束的：True = 材料湊齊後又釣起一次＝釣到離散數學老師（該播 fishing_quit）；
 # False = 按「大地圖」（或 ESC）提早離開（播 fishing_leave）
 last_fished_out = False
 
