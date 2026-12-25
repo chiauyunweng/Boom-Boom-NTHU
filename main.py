@@ -2,23 +2,29 @@ import sys
 import pygame
 import achievements
 from scenes.dialogue_scene import init_display, play_dialogue
+from scenes import alchemy_scene
 from scenes.alchemy_scene import play_alchemy_chapter
 from scenes import campus_map
 from scenes.campus_map import FILM_SOLVED, walk_to
-from scenes.fishing_scene import ITEMS as FISHING_ITEMS, play_fishing
+from scenes.fishing_scene import play_fishing
 from scenes.exam_scene import play_exam_chapter
 from scenes.title_scene import run_ending, run_title
 from scenes import euler_map, film_puzzle, fishing_scene, music, progress, savegame, sfx
 
 
-def play_game(start_chapter="opening", inventory_names=None, exam_fails=0, film=None):
+def play_game(start_chapter="opening", inventory_names=None, exam_fails=0, film=None, plan=None):
   """從 start_chapter 開始玩完整劇情，回傳達成的結局：True（成功）、False（失敗）、"tle"（TLE 結局）。
   每進入一個新章節就自動存檔（scenes/savegame.py），標題畫面可從存檔點繼續。
-  film：底片碎片狀態（存檔裡的，film_puzzle.dump() 格式）。"""
+  film：底片碎片狀態（存檔裡的，film_puzzle.dump() 格式）。
+  plan：這一輪化學館華容道的盤面與物品（存檔裡的）；從釣魚以前開始玩就重抽。"""
   chapter = savegame.CHAPTERS.index(start_chapter)
   inventory_names = list(inventory_names or [])
   film_puzzle.load(film if chapter >= savegame.CHAPTERS.index("film") else None)
   film_puzzle.on_change = None
+  if chapter <= savegame.CHAPTERS.index("fishing"):
+    alchemy_scene.new_plan()                                      # 新的一輪：先決定化學館要哪些物品、各幾個
+  else:
+    alchemy_scene.set_plan(plan)                                  # 從存檔繼續：沿用（舊存檔沒有就重抽）
 
   if chapter <= 0:
     progress.set_current("opening")
@@ -36,16 +42,17 @@ def play_game(start_chapter="opening", inventory_names=None, exam_fails=0, film=
       return play_tle_ending()
 
   # 釣魚：考完從劉炯朗館出發，巧巧和牛排帶路走到成功湖（校園地圖）
-  #   路上會自動撿到大部分的底片（film_first_piece）；不用釣完全部物品也可以離開
+  #   路上會自動撿到大部分的底片（film_first_piece）；物品可以重複釣到，隨時可以離開
+  #   湊齊化學館華容道要的物品與數量（alchemy_scene.required_items()）之後，下一次釣起來的是離散數學老師 → fishing_quit
   if chapter <= 2:
     savegame.save("fishing")
     progress.set_current("fishing")
     play_dialogue("dialogues/fishing_intro.json")
     walk_to("湖畔碼頭", start="劉炯朗館", companions=True, film=True)
     play_dialogue("dialogues/fishing_arrive.json")
-    inventory = play_fishing()                                    # 釣完全部、或按「大地圖」返回（之後在大地圖上可以去化學館或回湖畔碼頭）
+    inventory = play_fishing()                                    # 湊齊後再釣到老師、或按「大地圖」返回（之後在大地圖上可以去化學館或回湖畔碼頭）
     inventory_names = [item["name"] for item in inventory]
-    if fishing_scene.last_fished_out:                             # 全部釣完後又釣一次 → 離散數學老師
+    if fishing_scene.last_fished_out:                             # 湊齊後又釣起一次 → 離散數學老師
       play_dialogue("dialogues/fishing_quit.json")
     else:                                                         # 按「大地圖」提早離開
       play_dialogue("dialogues/fishing_leave.json")
@@ -132,10 +139,11 @@ def play_jump(target):
   if target == "opening":
     savegame.clear()
     return play_game()
-  # 跳到後面的章節：前面章節的道具自動補齊（釣魚一定會釣完全部物品）
-  inventory = [name for _, _, name in FISHING_ITEMS] if target in ("film", "alchemy") else []
+  # 跳到後面的章節：重抽這一輪的華容道，前面章節的道具剛好補齊
+  plan = alchemy_scene.new_plan() if target in ("film", "alchemy") else None
+  inventory = alchemy_scene.full_inventory() if plan else []
   film = {"main": True, "solved": target == "alchemy"} if target in ("film", "alchemy") else None
-  return play_game(target, inventory, film=film)
+  return play_game(target, inventory, film=film, plan=plan)
 
 
 def _stop_scene_sounds():
@@ -174,7 +182,7 @@ def main():
           break
         if choice == "continue" and (data := savegame.load()):
           print(f"--- 從存檔繼續：{savegame.CHAPTER_NAMES[data['chapter']]} ---")
-          success = play_game(data["chapter"], data["inventory"], data["exam_fails"], data["film"])
+          success = play_game(data["chapter"], data["inventory"], data["exam_fails"], data["film"], data["plan"])
         else:
           print("--- 遊戲開始 ---")
           savegame.clear()

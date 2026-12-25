@@ -6,29 +6,32 @@
         第二階段：全部配對完成後棋盤解鎖，拖曳方塊滑動（規則在 scenes/klotski.py）
                   6x6 正方形棋盤（Unblock Me 風格）：橫的方塊只能左右滑、直的只能上下滑，
                   紅色的 2x1「氫化鋁鋰」往右推出右側第 3 列的出口就過關
-                  盤面每次進關用 klotski.pick_level() 從 LEVELS 隨機抽一組（不會連續兩次同一組）；
+                  盤面和每塊方塊的物品是「這一輪的計畫」（new_plan()：新的一輪開始釣魚前抽，跟著存檔走），
+                  釣魚關卡照 required_items() 知道要釣哪些物品、各幾個；情書有 LETTER_CHANCE 的機率出現。
                   第一階段的剪影和第二階段的方塊是同一個 board；棋盤左邊的 Reset 會還原成這次抽到的初始盤面
                   （倒數照跑、已填裝的物品不用重放）
                   卡住時（剩 HINT_ALWAYS_SEC 秒以內，或 HINT_IDLE_SEC 秒沒動）會用箭頭提示最佳下一步：
                   klotski.Solver 在背景（每幀幾毫秒）算出每個盤面離出口幾步，玩家亂推也會跟著最新盤面更新
         氫化鋁鋰推出右側出口 → alchemy_succeed → ending_succeed
         時間到                → alchemy_failed
-    沒釣到的物品在物品欄是空的，無法填裝；這時棋盤左邊有「回成功湖釣魚」按鈕：
-        走校園地圖到成功湖 → 補釣（已有的物品不會再釣到）→ 走回化學館 → 小遊戲重新開始（倒數重算）
+    物品欄只顯示手上還能放的數量（不寫出需要幾個）；不夠的話放完就沒了，這時棋盤左邊有「回成功湖釣魚」按鈕：
+        走校園地圖到成功湖 → 補釣（物品可以重複釣到）→ 走回化學館 → 小遊戲重新開始（倒數重算）
 
 用法：
     from scenes.alchemy_scene import play_alchemy_chapter, run_alchemy
     play_alchemy_chapter(caught_items)   # caught_items：釣魚關卡得到的物品名稱 list
 """
 import math
+import random
 import sys
+from collections import Counter
 
 import pygame
 
 import achievements
 from scenes import music, sfx
 from scenes.campus_map import draw_map_button, map_button_rect
-from scenes.klotski import COLS, DIRS, EXIT_ROW, ROWS, TARGET, Board, Solver, pick_level
+from scenes.klotski import COLS, DIRS, EXIT_ROW, LEVELS, ROWS, TARGET, Board, Solver, pick_level
 from scenes.dialogue_scene import (
     ASSET_DIR, FONT_ANTIALIAS, SCREEN_H, SCREEN_W, _make_font, _present, _wrap,
     get_virtual_screen, get_virtual_snapshot, handle_window_event, init_display,
@@ -65,14 +68,18 @@ ITEM_IMAGES = {
     "學生腐爛的夢想": "obj_garbage.PNG",
     "氫化鋁鋰": "obj_Li.PNG",
     "漁父的包包": "obj_fisherman_bag.PNG",
+    "卡比獸的情書": "obj_love_letter.PNG",
 }
 ALL_ITEMS = list(ITEM_IMAGES)
 
 # 棋盤方塊 → 物品（盤面是隨機抽的，所以看方向不看字母）：目標是氫化鋁鋰；
-# 其他橫的方塊由左上到右下輪流配腳踏車／銅板，直的輪流配夢想／包包
+# 其他橫的方塊由左上到右下輪流配 HORIZONTAL_ITEMS，直的輪流配 VERTICAL_ITEMS（每一輪的順序隨機）。
+# 情書（橫長的圖）有 LETTER_CHANCE 的機率加入橫的物品池，加入時至少會出現一塊。
 TARGET_ITEM = "氫化鋁鋰"                                    # 2x1 紅色目標
 HORIZONTAL_ITEMS = ["高姐姐的腳踏車", "DYY的銅板"]
 VERTICAL_ITEMS = ["學生腐爛的夢想", "漁父的包包"]
+LETTER_ITEM = "卡比獸的情書"
+LETTER_CHANCE = 0.6
 
 # 華容道提示：剩這麼多秒以內一直顯示；在那之前，超過 HINT_IDLE_SEC 秒沒移動方塊也會顯示（動了就收起來）
 HINT_ALWAYS_SEC = 120
@@ -301,8 +308,15 @@ def _block_rect(block):
     return pygame.Rect(*_cell_pos(block), block.w * CELL, block.h * CELL)
 
 
-def _block_items(board):
-    """每塊方塊配哪種物品（目標固定；其他依方向輪流）。"""
+def _block_items(board, rng=random, letter=None):
+    """每塊方塊配哪種物品：目標固定是氫化鋁鋰；其他依方向從物品池輪流配（池的順序隨機）。
+    letter：情書要不要出現（None = 依 LETTER_CHANCE 隨機）。"""
+    if letter is None:
+        letter = rng.random() < LETTER_CHANCE
+    pools = {True: rng.sample(HORIZONTAL_ITEMS, len(HORIZONTAL_ITEMS)),
+             False: rng.sample(VERTICAL_ITEMS, len(VERTICAL_ITEMS))}
+    if letter:
+        pools[True].insert(0, LETTER_ITEM)                 # 排第一個：橫的方塊再少也一定有一塊情書
     order = sorted(range(len(board.blocks)), key=lambda i: (board.blocks[i].row, board.blocks[i].col))
     used = {True: 0, False: 0}
     items = [None] * len(board.blocks)
@@ -311,10 +325,60 @@ def _block_items(board):
         if b.key == TARGET:
             items[i] = TARGET_ITEM
             continue
-        choices = HORIZONTAL_ITEMS if b.horizontal else VERTICAL_ITEMS
-        items[i] = choices[used[b.horizontal] % len(choices)]
+        pool = pools[b.horizontal]
+        items[i] = pool[used[b.horizontal] % len(pool)]
         used[b.horizontal] += 1
     return items
+
+
+# ---------------- 這一輪的華容道計畫 ----------------
+# 釣魚之前就先決定好這一輪化學館用哪個盤面、每塊方塊是什麼物品，釣魚關卡才知道要釣哪些、各幾個。
+# {"level": LEVELS 的索引, "items": [board.blocks 順序的物品名稱]}；跟著存檔走（savegame 的 "plan"）。
+_plan = None
+
+
+def new_plan():
+    """抽新的盤面與物品配置（新的一輪開始釣魚前呼叫）。"""
+    global _plan
+    level_index, level = pick_level()
+    board = Board(level["rows"])
+    _plan = {"level": level_index, "items": _block_items(board)}
+    return _plan
+
+
+def set_plan(plan):
+    """讀檔時還原；格式不對（或舊存檔沒有）就重抽。"""
+    global _plan
+    try:
+        level = LEVELS[plan["level"]]
+        items = [str(x) for x in plan["items"]]
+        if len(items) != len(Board(level["rows"]).blocks) or any(x not in ITEM_IMAGES for x in items):
+            raise ValueError
+        _plan = {"level": int(plan["level"]), "items": items}
+    except (TypeError, KeyError, IndexError, ValueError):
+        new_plan()
+    return _plan
+
+
+def get_plan():
+    return _plan or new_plan()
+
+
+def required_items():
+    """這一輪華容道需要的物品與數量 {名稱: 數量}（依 ALL_ITEMS 排序）。"""
+    need = Counter(get_plan()["items"])
+    return {n: need[n] for n in ALL_ITEMS if need[n]}
+
+
+def is_complete(names):
+    """names（可重複的物品名稱 list）是否已經湊齊 required_items()。"""
+    have = Counter(names)
+    return all(have[n] >= k for n, k in required_items().items())
+
+
+def full_inventory():
+    """剛好湊齊的物品 list（劇情跳轉、測試用）。"""
+    return [n for n, k in required_items().items() for _ in range(k)]
 
 
 def _board_key(board):
@@ -432,9 +496,13 @@ def _draw_map_button(target, font, hover):
 def run_alchemy(items=None):
     """執行小遊戲（配對 → 華容道）。氫化鋁鋰推出出口回傳 True；時間到回傳 False；
     玩家按「回成功湖釣魚」回傳 "fish"；按右下角「大地圖」回傳 "map"。
-    items：釣到的物品名稱（None = 全部都有，測試用）。"""
-    owned = set(ALL_ITEMS if items is None else items)
-    missing = [n for n in ALL_ITEMS if n not in owned]
+    items：釣到的物品名稱 list，可以重複（None = 剛好湊齊，測試用）。
+    盤面與每塊的物品來自這一輪的計畫 get_plan()（釣魚前就決定好，釣魚關卡照它算要釣什麼）。"""
+    plan = get_plan()
+    need = required_items()
+    have = Counter(full_inventory() if items is None else items)
+    owned = {n for n in need if have[n] > 0}
+    missing = [n for n in need if have[n] < need[n]]
 
     canvas = get_virtual_screen()
     clock = pygame.time.Clock()
@@ -446,26 +514,29 @@ def run_alchemy(items=None):
     icons = {n: _fit(img, SLOT_SIZE - 2 * ICON_PAD, SLOT_SIZE - 2 * ICON_PAD) for n, img in images.items()}
     drag_icons = {n: _fit(img, DRAG_SIZE, DRAG_SIZE) for n, img in images.items()}
 
-    level_index, level = pick_level()         # 每次進關（含重試、從主畫面重來）都重抽，不會連續同一組
-    print(f"[alchemy_scene] 盤面 level_index = {level_index}（{level['name']}，最少 {level['min_moves']} 步）")
+    level_index = plan["level"]
+    level = LEVELS[level_index]
+    print(f"[alchemy_scene] 盤面 level_index = {level_index}（{level['name']}，最少 {level['min_moves']} 步），"
+          f"需要 {need}，持有 {dict(have)}")
     board = Board(level["rows"])              # 第一階段的剪影、第二階段的方塊都是這一個 board
-    tiles = [_Tile(b, item, images[item]) for b, item in zip(board.blocks, _block_items(board))]
+    tiles = [_Tile(b, item, images[item]) for b, item in zip(board.blocks, plan["items"])]
     solver = Solver.for_board(board)         # 同一組盤面只算一次（重玩、Reset 都直接用）
     idle_ms = 0                              # 第二階段多久沒移動方塊
     last_key = _board_key(board)
     next_move, hint_key = None, None         # 目前提示的最佳下一步 (方塊, 方向)，以及它是算哪個盤面的
 
     # 上方物品欄：置中排成一排
-    row_w = len(ALL_ITEMS) * SLOT_SIZE + (len(ALL_ITEMS) - 1) * SLOT_GAP
+    # 上方物品欄：只放這一輪盤面用得到的物品，置中排成一排
+    row_w = len(need) * SLOT_SIZE + (len(need) - 1) * SLOT_GAP
     left = (SCREEN_W - row_w) // 2
     slots = {n: pygame.Rect(left + k * (SLOT_SIZE + SLOT_GAP), SLOT_TOP, SLOT_SIZE, SLOT_SIZE)
-             for k, n in enumerate(ALL_ITEMS)}
+             for k, n in enumerate(need)}
 
     def left_count(name):
-        """物品欄裡這種物品還剩幾個（拖在手上的不算）；沒釣到的物品是 0。"""
-        if name not in owned:
-            return 0
-        return sum(t.item == name and not t.filled for t in tiles) - (dragging == name)
+        """物品欄裡這種物品還能放幾個（拖在手上的不算）：持有數量和還沒填的格數取小的。"""
+        filled = sum(t.item == name and t.filled for t in tiles)
+        empty = sum(t.item == name and not t.filled for t in tiles)
+        return max(0, min(have[name] - filled, empty) - (dragging == name))
 
     remaining_ms = TIME_LIMIT_SEC * 1000
     unlocked = False            # False：第一階段（配對）；True：第二階段（華容道）
@@ -580,7 +651,7 @@ def run_alchemy(items=None):
                             sfx.play("success")
                         else:
                             sfx.play("drop")
-                            if missing and not any(not t.filled and t.item in owned for t in tiles):
+                            if missing and not any(left_count(n) > 0 for n in need):
                                 toast_ms = UNLOCK_TOAST_MS            # 有的都放完了，但還缺材料
                     else:
                         returning = [dragging, mouse[0] - drag_offset[0], mouse[1] - drag_offset[1]]
@@ -764,7 +835,7 @@ def play_alchemy_chapter(items=None, on_items_changed=None, start="湖畔碼頭"
 
     def campus(start, first, objective=None):
         """校園大地圖：化學館、湖畔碼頭都能進（first 是主要目的地，箭頭兩邊都有）。
-        走進湖畔碼頭 → 補釣（已有的物品不會再釣到）→ 回到大地圖；走進化學館才結束。"""
+        走進湖畔碼頭 → 補釣（物品可以重複釣到）→ 回到大地圖；走進化學館才結束。"""
         nonlocal items
         order = [first] + [d for d in ("化學館", "湖畔碼頭") if d != first]
         while walk(order, start, objective) == "湖畔碼頭":
@@ -772,7 +843,7 @@ def play_alchemy_chapter(items=None, on_items_changed=None, start="湖畔碼頭"
             items = [it["name"] for it in play_fishing(show_instructions=False, owned=items)]
             if on_items_changed:
                 on_items_changed(items)
-            if fishing_scene.last_fished_out:            # 補釣到全部釣完後又釣一次 → 離散數學老師
+            if fishing_scene.last_fished_out:            # 補釣湊齊後又釣起一次 → 離散數學老師
                 play_dialogue("fishing_quit")
             start, order, objective = "湖畔碼頭", ["化學館", "湖畔碼頭"], "帶著材料回化學館"
         music.play("lab")

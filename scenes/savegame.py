@@ -1,7 +1,9 @@
 """章節存檔點：每進入一個新章節就自動存檔，標題畫面可「繼續遊戲」。
 
 兩份檔案（都在專案根目錄，已加入 .gitignore）：
-    save.json      這一輪的進度：{"chapter": "fishing", "inventory": [...], "exam_fails": 0, "film": {...}}
+    save.json      這一輪的進度：{"chapter": "fishing", "inventory": [...], "exam_fails": 0, "film": {...}, "plan": {...}}
+                   inventory 是物品名稱 list，同一種物品可以出現好幾次（釣魚可以重複釣到）。
+                   plan 是這一輪化學館華容道的盤面與物品（scenes/alchemy_scene.py 的 get_plan()），釣魚就照它算要釣什麼。
                    film 是底片碎片的收集狀態（scenes/film_puzzle.py：撿到哪些、拼好沒有、拼到一半的盤面）
                    成功結局、TLE 結局後刪除；化學館失敗會保留，下次從化學館開頭重來。
                    exam_fails 是這一輪上機考累計失敗次數（達 exam_scene.TLE_ENDING_FAILS 次進 TLE 結局，目前 3 次），中途關掉也會保留。
@@ -72,13 +74,15 @@ def load():
     return {"chapter": data["chapter"],
             "inventory": [str(x) for x in inventory if isinstance(x, str)],
             "exam_fails": fails if isinstance(fails, int) and fails >= 0 else 0,
-            "film": data.get("film") if isinstance(data.get("film"), dict) else None}
+            "film": data.get("film") if isinstance(data.get("film"), dict) else None,
+            "plan": data.get("plan") if isinstance(data.get("plan"), dict) else None}
 
 
 def save(chapter, inventory=None, exam_fails=0, film=None):
     """進入 chapter 前呼叫：存檔，並把它之前的章節記成「已過完」。film：底片碎片狀態（film_puzzle.dump()）。"""
+    from scenes import alchemy_scene                 # 這一輪的華容道計畫一起存
     _write(SAVE_PATH, {"chapter": chapter, "inventory": list(inventory or []), "exam_fails": exam_fails,
-                       "film": film})
+                       "film": film, "plan": alchemy_scene.get_plan()})
     idx = CHAPTERS.index(chapter)
     mark_completed(*CHAPTERS[:idx])
 
