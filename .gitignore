@@ -231,5 +231,3 @@ progress.tmp
 euler_marks.json
 euler_marks.tmp
 
-# 本機自己下載的音遊音檔（不進 git）
-assets/bgm/nailong_rhythm.mp3

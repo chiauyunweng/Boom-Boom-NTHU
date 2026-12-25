@@ -1,6 +1,6 @@
 """從本機的 assets/bgm/nailong_rhythm.mp3 自動產生音遊譜面 assets/bgm/nailong_rhythm_beatmap.json。
 
-mp3 只放在自己電腦（已列在 .gitignore，不會進 git）；沒有 mp3 時遊戲會改用 tools/make_nailong_rhythm.py
+沒有 mp3 時遊戲會改用 tools/make_nailong_rhythm.py
 合成的原創配樂和 scenes/rhythm_game.py 裡的 SONG 譜面。
 
 做法：

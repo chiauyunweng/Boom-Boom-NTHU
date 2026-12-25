@@ -38,7 +38,7 @@ from scenes.dialogue_scene import (
 
 BGM_DIR = Path(__file__).resolve().parent.parent / "assets" / "bgm"
 SONG_PATH = BGM_DIR / "nailong_rhythm.wav"                  # 原創合成配樂（進 git）
-MP3_PATH = BGM_DIR / "nailong_rhythm.mp3"                   # 本機自己放的音檔（.gitignore，不進 git）
+MP3_PATH = BGM_DIR / "nailong_rhythm.mp3"                   # 音遊配樂（有這個檔就優先用它）
 BEATMAP_PATH = BGM_DIR / "nailong_rhythm_beatmap.json"      # mp3 的譜面，由 tools/make_nailong_beatmap.py 產生
 ACHIEVEMENT_ID = "real_nailong"
 DIALOGUE = "nailong_intro"
