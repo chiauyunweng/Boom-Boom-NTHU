@@ -44,6 +44,12 @@ ACHIEVEMENT_DEFS = [
         "description": "試圖對 NTHU OJ 使用 SQL Injection，資安倫理 100 分！",
     },
     {
+        # 上機考 NTHU OJ：在網址列輸入 OJ 以外的網址並按 Enter 時解鎖（nthu_oj.run_oj）
+        "id": "cheat_attempt",
+        "title": "作弊未遂",
+        "description": "不評價，回頭是岸",
+    },
+    {
         # 上機考 NTHU OJ：把 OJ 視窗拖開、露出後面盯著你的助教（Jump Scare）時解鎖（nthu_oj.run_oj）
         "id": "focus_on_exam",
         "title": "好好寫上機考",
@@ -60,6 +66,12 @@ ACHIEVEMENT_DEFS = [
         "id": "real_nailong",
         "title": "我才是奶龍",
         "description": "在大草地擊敗了冒牌貨，證明了誰才是真正的奶龍！",
+    },
+    {
+        # 大草坪音遊命中率 100%（全部 PERFECT）時解鎖（rhythm_game.run_rhythm）
+        "id": "rhythm_master",
+        "title": "音遊大師",
+        "description": "在奶龍音遊中獲得 100% 命中率",
     },
     {
         # 舊紙地圖（一筆畫）按下「什麼是 Euler path？」時解鎖（euler_map.run_euler_map）

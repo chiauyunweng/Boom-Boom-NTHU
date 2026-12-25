@@ -2,6 +2,7 @@
 
 流程：校園大地圖大草坪上的音符 → 按 E → 對話 nailong_intro（「你有沒有聽到甚麼聲音」「我是奶龍」「我才是奶龍」）
       → 音遊 → 命中率達 PASS_ACCURACY 就過關，回到地圖時解鎖成就 real_nailong「我才是奶龍」
+      命中率 100%（全部 PERFECT）時，結算畫面另外解鎖成就 rhythm_master「音遊大師」
       失敗可以「再試一次」或「返回地圖」；遊戲中按 Esc 直接回地圖。
 
 操作：D F J K（也可以用 ← ↓ ↑ →）對應四條軌道，音符碰到判定線時按下。
@@ -12,7 +13,10 @@
 用 render_song() 產生；找不到音檔時會在遊戲裡現場合成（比較慢，會先顯示「載入中」）。
 播放用 pygame.mixer.music，遊戲時間以 pygame.mixer.music.get_pos() 校正（見 _SongClock）；
 打完、Esc、結算後離開都會停掉配樂，回到地圖再由地圖重新播 BGM。
-本機另外放了 assets/bgm/nailong_rhythm.mp3 和 tools/make_nailong_beatmap.py 產生的譜面時，改用那份（見 track()）。
+本機另外放了 assets/bgm/nailong_rhythm.mp3 時改播 mp3（見 track()）。
+有 assets/bgm/normal.txt 時，音符時間一律照它的拍點（Audacity 標籤檔：開始秒數<Tab>結束秒數<Tab>可省略的軌道），
+不再用自動抓鼓點的譜面；沒有這個檔才退回原本的做法。
+按下軌道鍵會播一聲短鼓（程式現場合成，不需要音檔）。
 
 用法：
     from scenes.rhythm_game import play_nailong_event
@@ -40,7 +44,9 @@ BGM_DIR = Path(__file__).resolve().parent.parent / "assets" / "bgm"
 SONG_PATH = BGM_DIR / "nailong_rhythm.wav"                  # 原創合成配樂（進 git）
 MP3_PATH = BGM_DIR / "nailong_rhythm.mp3"                   # 音遊配樂（有這個檔就優先用它）
 BEATMAP_PATH = BGM_DIR / "nailong_rhythm_beatmap.json"      # mp3 的譜面，由 tools/make_nailong_beatmap.py 產生
+NORMAL_PATH = BGM_DIR / "normal.txt"                        # 手動標的拍點（有這個檔就優先用它）
 ACHIEVEMENT_ID = "real_nailong"
+MASTER_ACHIEVEMENT_ID = "rhythm_master"                     # 命中率 100%
 DIALOGUE = "nailong_intro"
 
 # ---------------- 曲子與譜面 ----------------
@@ -174,15 +180,60 @@ def song_wav_bytes(rate=RATE):
     return buf.getvalue()
 
 
+# ---------------- 手動拍點 ----------------
+# normal.txt 只有時間沒有軌道時，照這個順序輪流分配（相鄰兩顆不會在同一軌）
+LANE_PATTERN = [0, 1, 2, 3, 1, 0, 3, 2]
+
+
+def load_beat_times(path):
+    """讀 Audacity 標籤檔，回傳 [(秒, 軌道)]。第三欄填 D F J K 可以指定軌道，沒填就照 LANE_PATTERN。"""
+    rows = []
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        cols = line.split()
+        if not cols or cols[0] == "\\":          # 空行、Audacity 的頻率資訊行
+            continue
+        label = cols[2].upper() if len(cols) > 2 else ""
+        rows.append((float(cols[0]), label))
+    rows.sort()
+    return [(t, "DFJK".index(label) if label in ("D", "F", "J", "K") else LANE_PATTERN[i % len(LANE_PATTERN)])
+            for i, (t, label) in enumerate(rows)]
+
+
+def _normal_track():
+    """用 normal.txt 組出曲目；沒有這個檔或讀不了就回傳 None。"""
+    if not NORMAL_PATH.exists():
+        return None
+    try:
+        notes = load_beat_times(NORMAL_PATH)
+    except (OSError, ValueError) as e:
+        print(f"[rhythm_game] {NORMAL_PATH.name} 讀取失敗，改用原本的譜面：{e}")
+        return None
+    if not notes:
+        return None
+    use_mp3 = MP3_PATH.exists()
+    path = MP3_PATH if use_mp3 else SONG_PATH
+    if not use_mp3:
+        print(f"[rhythm_game] 找不到 {MP3_PATH.name}，拍點可能和合成配樂對不上")
+    length = 0.0 if use_mp3 else song_length()
+    if use_mp3 and pygame.mixer.get_init():
+        try:
+            length = pygame.mixer.Sound(str(MP3_PATH)).get_length()
+        except pygame.error as e:
+            print(f"[rhythm_game] 讀不到 mp3 長度：{e}")
+    length = max(length, notes[-1][0] + TAIL_SEC)          # 保證最後一顆音符打得到
+    print(f"[rhythm_game] 使用 {NORMAL_PATH.name} 的拍點（{len(notes)} 顆音符）")
+    return {"path": path, "notes": notes, "length": length, "intro": "按空白鍵開始（音符一開始就會掉下來）"}
+
+
 _track_cache = {}
 
 
 def track():
     """這次音遊用的曲子：{"path", "notes": [(秒, 軌道)], "length", "intro"}。
-    本機有 mp3 和它的譜面就用 mp3，否則用合成配樂與 SONG 譜面。"""
+    有 normal.txt 就用它的拍點；否則本機有 mp3 和它的譜面就用 mp3，再否則用合成配樂與 SONG 譜面。"""
     if "t" not in _track_cache:
-        t = None
-        if MP3_PATH.exists() and BEATMAP_PATH.exists():
+        t = _normal_track()
+        if t is None and MP3_PATH.exists() and BEATMAP_PATH.exists():
             try:
                 data = json.loads(BEATMAP_PATH.read_text(encoding="utf-8"))
                 notes = sorted((float(n[0]), int(n[1])) for n in data["notes"])
@@ -199,6 +250,46 @@ def track():
 
 
 _sound_cache = {}
+
+# ---------------- 敲擊鼓聲 ----------------
+DRUM_SEC = 0.09
+DRUM_VOLUME = 0.7            # 0~1，覺得太大或太小改這裡
+
+
+def drum_wav_bytes(rate=RATE):
+    """短促的鼓聲：下滑的正弦波（鼓身）＋一點雜訊（敲擊感）。"""
+    rng = random.Random(3)
+    n = int(DRUM_SEC * rate)
+    data = array.array("h")
+    for i in range(n):
+        t = i / rate
+        body = math.sin(2 * math.pi * (190 * t - 700 * t * t)) * (1 - i / n) ** 2
+        snap = rng.uniform(-1, 1) * max(0.0, 1 - t / 0.02)
+        data.append(int(32767 * max(-1.0, min(1.0, 0.8 * body + 0.3 * snap))))
+    if sys.byteorder == "big":
+        data.byteswap()
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(data.tobytes())
+    return buf.getvalue()
+
+
+def _play_drum():
+    if not pygame.mixer.get_init():
+        return
+    if "drum" not in _sound_cache:
+        try:
+            sound = pygame.mixer.Sound(file=io.BytesIO(drum_wav_bytes()))
+            sound.set_volume(DRUM_VOLUME)
+        except pygame.error as e:
+            print(f"[rhythm_game] 鼓聲建立失敗：{e}")
+            sound = None
+        _sound_cache["drum"] = sound
+    if _sound_cache["drum"]:
+        _sound_cache["drum"].play()
 
 
 def _load_song():
@@ -247,7 +338,7 @@ class _SongClock:
                 else:
                     self.start -= diff * 100            # 每幀拉回 1/10（秒 → 毫秒 ×1000 ×0.1）
                 t = (ticks - self.start) / 1000
-        return t - AUDIO_LATENCY
+        return t
 
 
 # ---------------- 遊戲設定 ----------------
@@ -259,7 +350,6 @@ TOP_Y = 150
 SPEED = 640                  # 音符下落速度（px/秒）
 PERFECT_MS = 60
 GOOD_MS = 130
-AUDIO_LATENCY = 0.04         # 音效輸出延遲補償（秒）
 PASS_ACCURACY = 0.6          # 命中率（Perfect 算 1、Good 算 0.6）達到這個就過關
 SCORE_PERFECT, SCORE_GOOD = 100, 60
 KEYS = {pygame.K_d: 0, pygame.K_f: 1, pygame.K_j: 2, pygame.K_k: 3,
@@ -348,6 +438,9 @@ class _Round:
 
     def passed(self):
         return self.accuracy() >= PASS_ACCURACY
+
+    def perfect(self):
+        return bool(self.notes) and self.counts["PERFECT"] == len(self.notes)
 
 
 def _lane_rect(lane):
@@ -468,6 +561,8 @@ def run_rhythm():
             if result is None:
                 return False                            # Esc：直接回地圖
             rd = result
+            if rd.perfect():
+                achievements.unlock(MASTER_ACHIEVEMENT_ID)
             pygame.event.clear()
             while True:                                 # 結算畫面
                 clock.tick(60)
@@ -560,6 +655,7 @@ def _play_round(canvas, clock, fonts, song):
                     return None
                 lane = KEYS.get(event.key)
                 if lane is not None:
+                    _play_drum()
                     rd.press(lane, now)
         rd.update(now, dt)
         if now >= track()["length"]:

@@ -1,6 +1,8 @@
 """上機考第三階段：遊戲內的仿 NTHU Online Judge（acm.cs.nthu.edu.tw）網頁。
 
-OJ 是桌面上一個非全螢幕的瀏覽器視窗（WIN_W x WIN_H），按住頂部分頁列／網址列或導覽列空白處可以拖曳；
+OJ 是桌面上一個非全螢幕的瀏覽器視窗（WIN_W x WIN_H），按住頂部分頁列、網址列兩旁或導覽列空白處可以拖曳；
+網址列可以點下去輸入，按 Enter 前往：網域不是 OJ_HOST → 解鎖成就 cheat_attempt「作弊未遂」，不會真的離開 OJ；
+Esc 或點別的地方取消輸入。
 視窗後面的桌面藏著一張盯著你看的助教。拖開視窗、露出助教超過 REVEAL_RATIO → Jump Scare，
 並解鎖成就 focus_on_exam「好好寫上機考」（每次進關最多嚇一次；嚇完助教就離開桌面）。
 成就只會解鎖一次，但已經解鎖過時再觸發彩蛋，還是會再跳一次通知。
@@ -50,6 +52,9 @@ SQLI_PATTERNS = [                     # 不分大小寫；帳號或密碼任一�
 ]
 DECOY_TEXTS = ["這麼想寫作業喔", "你要不先看看別的"]          # 點干擾作業時依序輪流
 AC_HOLD_MS = 1300             # All Accepted 出現後停留多久才進劇情
+OJ_HOST = "acm.cs.nthu.edu.tw"
+URL_MAX = 100                 # 網址列最多輸入幾個字
+CHEAT_WARNING = "上機考中，禁止瀏覽其他網站！"
 JUDGING_MS = 800              # 「Judging...」顯示多久才出結果
 TOAST_MS = 2600
 TLE_COLOR = (235, 45, 45)     # 時間到的 TLE 大字顏色
@@ -172,6 +177,16 @@ _PROBLEM_NAMES.update({p["problem_id"]: f'{p["problem_id"]} - {p["title"]}' for 
 def is_sqli(text):
     """帳號／密碼是否像 SQL Injection。"""
     return any(re.search(p, text, re.IGNORECASE) for p in SQLI_PATTERNS)
+
+
+def is_outside_oj(url):
+    """網址列按 Enter 時用：有輸入東西、而且網域不是 OJ_HOST（含直接打關鍵字搜尋）回傳 True。"""
+    url = url.strip().lower()
+    if not url:
+        return False
+    url = re.sub(r"^https?://", "", url)
+    host = re.split(r"[/?#]", url, maxsplit=1)[0].rsplit("@", 1)[-1].split(":")[0]
+    return host.rstrip(".") != OJ_HOST
 
 
 def _status_label(code):
@@ -540,6 +555,9 @@ class _OJ:
         self.judging = None                 # {"row": dict, "ms": int, "job": oj_judge.Job}
         self.ac_hold = None                 # All Accepted 後倒數幾 ms 進劇情
         self.ime_rect = None
+        self.url = None                     # 網址列輸入中的文字；None = 沒在輸入
+        self.url_cur = 0                    # 游標位置
+        self.url_all = False                # 全選中（下一次打字整段取代）
         now = datetime.datetime.now().replace(microsecond=0)
         self.now = now
         sid = 3218840
@@ -582,7 +600,9 @@ class _OJ:
         return None
 
     def _is_drag_handle(self, pos):
-        """分頁列／網址列（視窗按鈕除外）與導覽列的空白處可以拖曳視窗。"""
+        """分頁列／網址列兩旁（視窗按鈕、網址輸入框除外）與導覽列的空白處可以拖曳視窗。"""
+        if URL_BAR.collidepoint(pos):
+            return False
         if pos[1] < CHROME_H:
             return not any(b.collidepoint(pos) for b in WIN_BTNS)
         return NAV.collidepoint(pos) and self._nav_hit(pos) is None
@@ -590,7 +610,69 @@ class _OJ:
     def _say(self, text, style="info", ms=TOAST_MS):
         self.toast = (text, style, ms)
 
+    # ---------- 網址列 ----------
+    def _page_url(self):
+        path = {"login": "users/login/", "contest": "contest/", "submit": f"users/submit/{self.pid}",
+                "status": "status/"}[self.page]
+        return f"https://{OJ_HOST}/{path}"
+
+    def _click_url(self, pos):
+        """第一下：進入輸入並全選（跟瀏覽器一樣）；再點一下：把游標移到點的位置。"""
+        if self.url is None:
+            self.url = self._page_url()
+            self.url_cur, self.url_all = len(self.url), True
+        else:
+            x = pos[0] - (URL_BAR.x + 24) + self._url_scroll()
+            self.url_cur = min(range(len(self.url) + 1),
+                               key=lambda i: abs(self.f32.size(self.url[:i])[0] - x))
+            self.url_all = False
+        self.ime_rect = None
+
+    def _url_scroll(self):
+        """網址太長時往左捲，讓游標留在框內。"""
+        return max(0, self.f32.size(self.url[:self.url_cur])[0] - (URL_BAR.w - 48))
+
+    def _url_insert(self, text):
+        text = "".join(c for c in text if c.isprintable())
+        if not text:
+            return
+        if self.url_all:
+            self.url, self.url_cur, self.url_all = "", 0, False
+        text = text[:URL_MAX - len(self.url)]
+        self.url = self.url[:self.url_cur] + text + self.url[self.url_cur:]
+        self.url_cur += len(text)
+
+    def _url_key(self, event):
+        k = event.key
+        if k in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            self._url_enter()
+        elif k == pygame.K_ESCAPE:
+            self.url = None
+        elif k == pygame.K_a and event.mod & (pygame.KMOD_CTRL | pygame.KMOD_META):
+            self.url_cur, self.url_all = len(self.url), True
+        elif k in (pygame.K_BACKSPACE, pygame.K_DELETE) and self.url_all:
+            self.url, self.url_cur, self.url_all = "", 0, False
+        elif k == pygame.K_BACKSPACE and self.url_cur:
+            self.url = self.url[:self.url_cur - 1] + self.url[self.url_cur:]
+            self.url_cur -= 1
+        elif k == pygame.K_DELETE:
+            self.url = self.url[:self.url_cur] + self.url[self.url_cur + 1:]
+        elif k in (pygame.K_LEFT, pygame.K_RIGHT, pygame.K_HOME, pygame.K_END):
+            to = {pygame.K_LEFT: 0 if self.url_all else self.url_cur - 1,
+                  pygame.K_RIGHT: len(self.url) if self.url_all else self.url_cur + 1,
+                  pygame.K_HOME: 0, pygame.K_END: len(self.url)}[k]
+            self.url_cur, self.url_all = max(0, min(len(self.url), to)), False
+
+    def _url_enter(self):
+        outside = is_outside_oj(self.url)
+        self.url = None                     # 網址列一律跳回目前頁面的網址
+        if outside:
+            sfx.play("buzz")
+            self._say(CHEAT_WARNING, "danger")
+            achievements.unlock("cheat_attempt", renotify=True)   # 「作弊未遂」；已解鎖過也再跳一次通知
+
     def _go(self, page):
+        self.url = None
         self.page = page
         self.ime_rect = None
 
@@ -841,6 +923,10 @@ class _OJ:
                 return
             self._set_mouse(vpos)
             self.blink = 0
+            if not self.minimized and self.win.collidepoint(vpos) and URL_BAR.collidepoint(self.mouse):
+                self._click_url(self.mouse)
+                return
+            self.url = None                                 # 點別的地方：取消網址輸入
             if NOTE_BTN.collidepoint(vpos):
                 self.note = _NoteView(self._stage_ms)   # 對折按鈕依進入 OJ 後經過的時間解鎖
                 sfx.play("paper")
@@ -860,10 +946,16 @@ class _OJ:
             return
         elif event.type == pygame.KEYDOWN:
             self.blink = 0
-            self._key(event)
+            if self.url is not None:
+                self._url_key(event)
+            else:
+                self._key(event)
         elif event.type == pygame.TEXTINPUT:
             self.blink = 0
-            self._text(event.text)
+            if self.url is not None:
+                self._url_insert(event.text)
+            else:
+                self._text(event.text)
 
     # ---------- 主迴圈 ----------
     def run(self):
@@ -918,7 +1010,10 @@ class _OJ:
         """把輸入法候選字視窗放在目前的輸入位置旁邊。"""
         if self.minimized:
             return
-        if self.page == "login":
+        if self.url is not None:
+            x = URL_BAR.x + 24 + self.f32.size(self.url[:self.url_cur])[0] - self._url_scroll()
+            r = pygame.Rect(x, URL_BAR.y, 4, URL_BAR.h)
+        elif self.page == "login":
             box = USER_BOX if self.focus == "user" else PASS_BOX
             r = pygame.Rect(box.x + 16 + self.f32.size(self._shown(self.focus))[0], box.y, 4, box.h)
         elif self.page == "submit":
@@ -1094,15 +1189,31 @@ class _OJ:
                 pygame.draw.line(target, color, (c[0] - 8, c[1] - 8), (c[0] + 8, c[1] + 8), 2)
                 pygame.draw.line(target, color, (c[0] + 8, c[1] - 8), (c[0] - 8, c[1] + 8), 2)
         pygame.draw.rect(target, (236, 238, 242), URL_BAR, border_radius=18)
-        path = {"login": "users/login/", "contest": "contest/", "submit": f"users/submit/{self.pid}",
-                "status": "status/"}[self.page]
+        if self.url is not None:
+            self._draw_url_input(target)
+            return
+        path = self._page_url().split(OJ_HOST + "/", 1)[1]
         x, y = URL_BAR.x + 24, URL_BAR.y + 2
-        host = self.f32.render("acm.cs.nthu.edu.tw", FONT_ANTIALIAS, DARK)
+        host = self.f32.render(OJ_HOST, FONT_ANTIALIAS, DARK)
         target.blit(self.f32.render("https://", FONT_ANTIALIAS, MUTED), (x, y))
         x += self.f32.size("https://")[0]
         target.blit(host, (x, y))
         x += host.get_width()
         target.blit(self.f32.render("/" + path, FONT_ANTIALIAS, MUTED), (x, y))
+
+    def _draw_url_input(self, target):
+        pygame.draw.rect(target, (255, 255, 255), URL_BAR, border_radius=18)
+        pygame.draw.rect(target, (102, 175, 233), URL_BAR, 3, border_radius=18)
+        x, y = URL_BAR.x + 24 - self._url_scroll(), URL_BAR.y + 2
+        prev_clip = target.get_clip()
+        target.set_clip(URL_BAR.inflate(-40, 0))
+        if self.url_all and self.url:
+            pygame.draw.rect(target, (180, 215, 255), (x, y + 2, self.f32.size(self.url)[0], URL_BAR.h - 8))
+        target.blit(self.f32.render(self.url, FONT_ANTIALIAS, DARK), (x, y))
+        if not self.url_all and self.blink < 550:
+            cx = x + self.f32.size(self.url[:self.url_cur])[0]
+            pygame.draw.rect(target, DARK, (cx, y + 4, 2, URL_BAR.h - 12))
+        target.set_clip(prev_clip)
 
     def _draw_nav(self, target):
         pygame.draw.rect(target, NAV_BG, NAV)
@@ -1147,7 +1258,7 @@ class _OJ:
         for label, box, field in (("Username", USER_BOX, "user"), ("Password", PASS_BOX, "pass")):
             t = self.f32.render(label, FONT_ANTIALIAS, DARK)
             target.blit(t, t.get_rect(midright=(box.x - 30, box.centery)))
-            focused = self.focus == field and self.note is None
+            focused = self.focus == field and self.note is None and self.url is None
             pygame.draw.rect(target, (255, 255, 255), box, border_radius=4)
             pygame.draw.rect(target, (102, 175, 233) if focused else BORDER, box, 3 if focused else 2, border_radius=4)
             shown = self._shown(field)
@@ -1209,7 +1320,7 @@ class _OJ:
                     (LANG_BOX.right + 40, LANG_BOX.y + 8))
         hint = self.problem["bug_note"]
         target.blit(self.f32.render(hint, FONT_ANTIALIAS, (200, 90, 20)), (EDITOR.x, EDITOR.y - 38))
-        self.editor.draw(target, self.f32, self.note is None and self.blink < 550)
+        self.editor.draw(target, self.f32, self.note is None and self.url is None and self.blink < 550)
         self._button(target, SUBMIT_BTN, "Submit")
         self._button(target, RESET_BTN, "還原預設程式", (150, 150, 150), (120, 120, 120))
 
