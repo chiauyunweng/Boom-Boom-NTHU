@@ -56,7 +56,7 @@ PLAYER_H = 44                     # 矮為方在地圖上的高度（地圖像�
 WALK_FOOT = (430, 1171)           # 腳底在行走圖裡的位置
 WALK_BODY_H = 1163                # 行走圖裡角色本體（觸角到腳）的高度，用來換算縮放比例
 IDLE_FRAME = {"right": 0, "left": 0, "down": 1, "up": 1}   # 站著不動時用哪一張
-DOG_H = 22                        # 巧巧、牛排的高度
+DOG_H = {"choco": 17, "steak": 22}   # 巧巧、牛排的高度（地圖像素；巧巧的走路圖是趴姿，比較矮）
 
 # 巧巧、牛排帶路：沿著自動找到的路線走向目標，主角落後就停下來等
 GUIDE_CELL = 4                    # 找路用的格子大小（地圖像素）
@@ -169,11 +169,11 @@ def _load_map():
 
 
 def _char_sprite(name, height, flip=False):
-    """從 1920x1080 的立繪裁出角色本體，縮成地圖上的小人（height 是螢幕像素）。巧巧、牛排用。"""
+    """從 char_<name>_walk.png 裁掉透明邊，縮成地圖上的小人（height 是螢幕像素）。巧巧、牛排用。"""
     key = (name, height, flip)
     if key not in _cache:
-        img = pygame.image.load(CHAR_DIR / f"char_{name}_idle.png").convert_alpha()
-        img = img.subsurface(img.get_bounding_rect(min_alpha=1)).copy()
+        img = pygame.image.load(CHAR_DIR / f"char_{name}_walk.png").convert_alpha()
+        img = img.subsurface(img.get_bounding_rect(min_alpha=8)).copy()
         w = max(1, round(img.get_width() * height / img.get_height()))
         img = pygame.transform.smoothscale(img, (w, height))
         _cache[key] = pygame.transform.flip(img, True, False) if flip else img
@@ -601,8 +601,8 @@ class CampusMap:
         actors = [(h.y, lambda s: self._draw_actor(s, hero_img, h.x, h.y, 0, foot, shadow_w=22 * ZOOM))]
         for i, name in enumerate(self.guides):
             (fx, fy), (ddx, _) = self._path_point(self.guide_s - i * GUIDE_SPACING)
-            # 巧巧的立繪頭朝左，往右走時翻過來；牛排是正面，不用翻
-            img = _char_sprite(name, DOG_H * ZOOM, flip=(name == "choco" and ddx > 0))
+            # 巧巧的圖頭朝左，往右走時翻過來；牛排是正面，不用翻
+            img = _char_sprite(name, DOG_H[name] * ZOOM, flip=(name == "choco" and ddx > 0))
             fbob = 1 if self.guide_moving and int(self.time * 10 + i * 3) % 2 else 0
             actors.append((fy, lambda s, img=img, fx=fx, fy=fy, b=fbob: self._draw_actor(s, img, fx, fy, b)))
         actors.append((NAILONG_SPOT[1], self._draw_nailong))   # 大草坪的音符跟角色一起依腳底 y 排前後

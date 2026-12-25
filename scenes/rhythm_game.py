@@ -2,8 +2,8 @@
 
 流程：校園大地圖大草坪上的音符 → 按 E → 對話 nailong_intro（「你有沒有聽到甚麼聲音」「我是奶龍」「我才是奶龍」）
       → 音遊 → 命中率達 PASS_ACCURACY 就過關，回到地圖時解鎖成就 real_nailong「我才是奶龍」
-      命中率 100%（全部 PERFECT）時，結算畫面另外解鎖成就 rhythm_master「音遊大師」
-      失敗可以「再試一次」或「返回地圖」；遊戲中按 Esc 直接回地圖。
+      Hard 難度命中率 100%（全部 PERFECT）時，結算畫面另外解鎖成就 rhythm_master「音遊大師」
+      開始前可選 Normal / Hard；結算後（不論成敗）可以重玩、重選難度或返回地圖；遊戲中按 Esc 直接回地圖。
 
 操作：D F J K（也可以用 ← ↓ ↑ →）對應四條軌道，音符碰到判定線時按下。
 判定：Perfect ±PERFECT_MS、Good ±GOOD_MS，音符過了判定線 GOOD_MS 還沒按就是 Miss；沒有音符時亂按不扣分。
@@ -14,13 +14,12 @@
 播放用 pygame.mixer.music，遊戲時間以 pygame.mixer.music.get_pos() 校正（見 _SongClock）；
 打完、Esc、結算後離開都會停掉配樂，回到地圖再由地圖重新播 BGM。
 本機另外放了 assets/bgm/nailong_rhythm.mp3 時改播 mp3（見 track()）。
-有 assets/bgm/normal.txt 時，音符時間一律照它的拍點（Audacity 標籤檔：開始秒數<Tab>結束秒數<Tab>可省略的軌道），
-不再用自動抓鼓點的譜面；沒有這個檔才退回原本的做法。
+Normal 譜面是 nailong_rhythm_beatmap.json，Hard 譜面是 nailong_rhythm_beatmap_hard.json（同時間兩顆＝雙押）。
 按下軌道鍵會播一聲短鼓（程式現場合成，不需要音檔）。
 
 用法：
     from scenes.rhythm_game import play_nailong_event
-    play_nailong_event()      # 對話＋音遊（含重試）；過關回傳 True 並解鎖成就
+    play_nailong_event()      # 對話＋選難度＋音遊；只要過關過一次就回傳 True 並解鎖成就
 """
 import array
 import json
@@ -43,10 +42,12 @@ from scenes.dialogue_scene import (
 BGM_DIR = Path(__file__).resolve().parent.parent / "assets" / "bgm"
 SONG_PATH = BGM_DIR / "nailong_rhythm.wav"                  # 原創合成配樂（進 git）
 MP3_PATH = BGM_DIR / "nailong_rhythm.mp3"                   # 音遊配樂（有這個檔就優先用它）
-BEATMAP_PATH = BGM_DIR / "nailong_rhythm_beatmap.json"      # mp3 的譜面，由 tools/make_nailong_beatmap.py 產生
-NORMAL_PATH = BGM_DIR / "normal.txt"                        # 手動標的拍點（有這個檔就優先用它）
+BEATMAP_PATH = BGM_DIR / "nailong_rhythm_beatmap.json"      # Normal 譜面，由 tools/make_nailong_beatmap.py 產生
+HARD_PATH = BGM_DIR / "nailong_rhythm_beatmap_hard.json"    # Hard 譜面
+BEATMAPS = {"normal": BEATMAP_PATH, "hard": HARD_PATH}
+DIFFICULTY_LABELS = {"normal": "Normal", "hard": "Hard"}
 ACHIEVEMENT_ID = "real_nailong"
-MASTER_ACHIEVEMENT_ID = "rhythm_master"                     # 命中率 100%
+MASTER_ACHIEVEMENT_ID = "rhythm_master"                     # Hard 難度命中率 100%
 DIALOGUE = "nailong_intro"
 
 # ---------------- 曲子與譜面 ----------------
@@ -180,73 +181,32 @@ def song_wav_bytes(rate=RATE):
     return buf.getvalue()
 
 
-# ---------------- 手動拍點 ----------------
-# normal.txt 只有時間沒有軌道時，照這個順序輪流分配（相鄰兩顆不會在同一軌）
-LANE_PATTERN = [0, 1, 2, 3, 1, 0, 3, 2]
-
-
-def load_beat_times(path):
-    """讀 Audacity 標籤檔，回傳 [(秒, 軌道)]。第三欄填 D F J K 可以指定軌道，沒填就照 LANE_PATTERN。"""
-    rows = []
-    for line in path.read_text(encoding="utf-8-sig").splitlines():
-        cols = line.split()
-        if not cols or cols[0] == "\\":          # 空行、Audacity 的頻率資訊行
-            continue
-        label = cols[2].upper() if len(cols) > 2 else ""
-        rows.append((float(cols[0]), label))
-    rows.sort()
-    return [(t, "DFJK".index(label) if label in ("D", "F", "J", "K") else LANE_PATTERN[i % len(LANE_PATTERN)])
-            for i, (t, label) in enumerate(rows)]
-
-
-def _normal_track():
-    """用 normal.txt 組出曲目；沒有這個檔或讀不了就回傳 None。"""
-    if not NORMAL_PATH.exists():
-        return None
-    try:
-        notes = load_beat_times(NORMAL_PATH)
-    except (OSError, ValueError) as e:
-        print(f"[rhythm_game] {NORMAL_PATH.name} 讀取失敗，改用原本的譜面：{e}")
-        return None
-    if not notes:
-        return None
-    use_mp3 = MP3_PATH.exists()
-    path = MP3_PATH if use_mp3 else SONG_PATH
-    if not use_mp3:
-        print(f"[rhythm_game] 找不到 {MP3_PATH.name}，拍點可能和合成配樂對不上")
-    length = 0.0 if use_mp3 else song_length()
-    if use_mp3 and pygame.mixer.get_init():
-        try:
-            length = pygame.mixer.Sound(str(MP3_PATH)).get_length()
-        except pygame.error as e:
-            print(f"[rhythm_game] 讀不到 mp3 長度：{e}")
-    length = max(length, notes[-1][0] + TAIL_SEC)          # 保證最後一顆音符打得到
-    print(f"[rhythm_game] 使用 {NORMAL_PATH.name} 的拍點（{len(notes)} 顆音符）")
-    return {"path": path, "notes": notes, "length": length, "intro": "按空白鍵開始（音符一開始就會掉下來）"}
-
-
+# ---------------- 曲目 ----------------
 _track_cache = {}
 
 
-def track():
-    """這次音遊用的曲子：{"path", "notes": [(秒, 軌道)], "length", "intro"}。
-    有 normal.txt 就用它的拍點；否則本機有 mp3 和它的譜面就用 mp3，再否則用合成配樂與 SONG 譜面。"""
-    if "t" not in _track_cache:
-        t = _normal_track()
-        if t is None and MP3_PATH.exists() and BEATMAP_PATH.exists():
-            try:
-                data = json.loads(BEATMAP_PATH.read_text(encoding="utf-8"))
-                notes = sorted((float(n[0]), int(n[1])) for n in data["notes"])
-                t = {"path": MP3_PATH, "notes": notes, "length": float(data["length"]) + 0.3,
-                     "intro": "按空白鍵開始（音符一開始就會掉下來）"}
-                print(f"[rhythm_game] 使用本機音檔 {MP3_PATH.name}（{len(notes)} 顆音符）")
-            except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
-                print(f"[rhythm_game] 譜面 {BEATMAP_PATH.name} 讀取失敗，改用合成配樂：{e}")
-        if t is None:
+def _load_beatmap(path):
+    """讀 mp3 的譜面檔，失敗回傳 None。"""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        notes = sorted((float(n[0]), int(n[1])) for n in data["notes"])
+        return {"path": MP3_PATH, "notes": notes, "length": float(data["length"]) + 0.3,
+                "intro": "按空白鍵開始（音符一開始就會掉下來）"}
+    except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
+        print(f"[rhythm_game] 譜面 {path.name} 讀取失敗：{e}")
+        return None
+
+
+def track(difficulty="normal"):
+    """指定難度的曲子：{"path", "notes": [(秒, 軌道)], "length", "intro"}。
+    Hard 沒有可用的譜面時回傳 None；Normal 沒有 mp3 或譜面時改用合成配樂與 SONG 譜面。"""
+    if difficulty not in _track_cache:
+        t = _load_beatmap(BEATMAPS[difficulty]) if MP3_PATH.exists() else None
+        if t is None and difficulty == "normal":
             t = {"path": SONG_PATH, "notes": [(tm, lane) for tm, lane, _ in chart()], "length": song_length(),
                  "intro": "按空白鍵開始（前兩小節是預備拍）"}
-        _track_cache["t"] = t
-    return _track_cache["t"]
+        _track_cache[difficulty] = t
+    return _track_cache[difficulty]
 
 
 _sound_cache = {}
@@ -360,12 +320,15 @@ JUDGE_COLORS = {"PERFECT": (255, 225, 90), "GOOD": (120, 220, 255), "MISS": (255
 TITLE = "我才是奶龍"
 BG_TOP, BG_BOTTOM = (40, 26, 70), (120, 80, 30)
 
-BTN_RETRY = pygame.Rect(0, 0, 300, 80)
-BTN_LEAVE = pygame.Rect(0, 0, 300, 80)
-BTN_RETRY.center = (SCREEN_W // 2 - 180, 790)
-BTN_LEAVE.center = (SCREEN_W // 2 + 180, 790)
-BTN_OK = pygame.Rect(0, 0, 340, 80)
-BTN_OK.center = (SCREEN_W // 2, 790)
+BTN_RETRY = pygame.Rect(0, 0, 270, 80)
+BTN_SELECT = pygame.Rect(0, 0, 270, 80)
+BTN_LEAVE = pygame.Rect(0, 0, 270, 80)
+BTN_RETRY.center = (SCREEN_W // 2 - 285, 790)
+BTN_SELECT.center = (SCREEN_W // 2, 790)
+BTN_LEAVE.center = (SCREEN_W // 2 + 285, 790)
+BTN_DIFFICULTY = {"normal": pygame.Rect(0, 0, 340, 120), "hard": pygame.Rect(0, 0, 340, 120)}
+BTN_DIFFICULTY["normal"].center = (SCREEN_W // 2 - 200, SCREEN_H // 2)
+BTN_DIFFICULTY["hard"].center = (SCREEN_W // 2 + 200, SCREEN_H // 2)
 
 
 def _quit():
@@ -393,8 +356,10 @@ def _panel(target, rect, fill, border, width=3, radius=16):
 class _Round:
     """一次遊玩的狀態。"""
 
-    def __init__(self):
-        self.notes = [{"t": t, "lane": lane, "hit": None} for t, lane in track()["notes"]]
+    def __init__(self, difficulty="normal"):
+        self.difficulty = difficulty
+        self.track = track(difficulty)
+        self.notes = [{"t": t, "lane": lane, "hit": None} for t, lane in self.track["notes"]]
         self.score = self.combo = self.max_combo = 0
         self.counts = {"PERFECT": 0, "GOOD": 0, "MISS": 0}
         self.popup = None                     # (文字, 剩餘 ms)
@@ -414,6 +379,7 @@ class _Round:
         self.popup = (name, 450)
 
     def press(self, lane, now):
+        print(f"{now:.6f}\t{now:.6f}\t{KEY_LABELS[lane]}")
         self.flash[lane] = 120
         cands = [n for n in self.notes if n["hit"] is None and n["lane"] == lane
                  and abs(n["t"] - now) * 1000 <= GOOD_MS]
@@ -449,7 +415,7 @@ def _lane_rect(lane):
 
 def _draw_field(target, rd, now, fonts, started):
     target.blit(_gradient(), (0, 0))
-    title = fonts[64].render(TITLE, FONT_ANTIALIAS, (255, 230, 120))
+    title = fonts[64].render(f"{TITLE}［{DIFFICULTY_LABELS[rd.difficulty]}］", FONT_ANTIALIAS, (255, 230, 120))
     target.blit(title, title.get_rect(midtop=(SCREEN_W // 2, 28)))
     field = pygame.Surface((LANES * LANE_W, JUDGE_Y + 70 - TOP_Y), pygame.SRCALPHA)
     field.fill((10, 8, 25, 170))
@@ -500,7 +466,7 @@ def _draw_field(target, rd, now, fonts, started):
         s = fonts[32].render(f"{label}  {val}", FONT_ANTIALIAS,
                              JUDGE_COLORS.get(label, (255, 255, 255)))
         target.blit(s, (side_x, TOP_Y + 20 + k * 56))
-    prog = max(0.0, min(1.0, now / track()["length"])) if started else 0.0
+    prog = max(0.0, min(1.0, now / rd.track["length"])) if started else 0.0
     bar = pygame.Rect(LANE_X0, TOP_Y - 26, LANES * LANE_W, 12)
     pygame.draw.rect(target, (60, 50, 90), bar, border_radius=6)
     pygame.draw.rect(target, (255, 214, 90), (bar.x, bar.y, int(bar.w * prog), bar.h), border_radius=6)
@@ -533,40 +499,97 @@ def _draw_result(target, rd, fonts, mouse):
     for k, line in enumerate(lines):
         s = fonts[32].render(line, FONT_ANTIALIAS, (255, 255, 255))
         target.blit(s, s.get_rect(midtop=(box.centerx, box.y + 150 + k * 56)))
-    if ok:
-        _button(target, BTN_OK, "回到地圖 (Enter)", fonts[32], BTN_OK.collidepoint(mouse))
-    else:
-        _button(target, BTN_RETRY, "再試一次 (R)", fonts[32], BTN_RETRY.collidepoint(mouse))
-        _button(target, BTN_LEAVE, "返回地圖 (Esc)", fonts[32], BTN_LEAVE.collidepoint(mouse))
+    for rect, text in ((BTN_RETRY, "重玩 (R)" if ok else "再試一次 (R)"), (BTN_SELECT, "重選難度 (C)"),
+                       (BTN_LEAVE, "返回地圖 (Esc)")):
+        _button(target, rect, text, fonts[32], rect.collidepoint(mouse))
+
+
+def _choose_difficulty(canvas, clock, fonts, current):
+    """難度選擇畫面。回傳 "normal" / "hard"；按 Esc 回傳 None。"""
+    options = [d for d in BEATMAPS if track(d) is not None]
+    selected = current if current in options else options[0]
+    mouse = (0, 0)
+    pygame.event.clear()
+    while True:
+        clock.tick(60)
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                _quit()
+            if handle_window_event(event):
+                continue
+            choice = None
+            if event.type == pygame.MOUSEMOTION:
+                mouse = screen_to_virtual(event.pos, clamp=True)
+                selected = next((d for d in options if BTN_DIFFICULTY[d].collidepoint(mouse)), selected)
+            elif event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE:
+                    sfx.play("cancel")
+                    return None
+                if event.key in (pygame.K_LEFT, pygame.K_RIGHT):
+                    step = -1 if event.key == pygame.K_LEFT else 1
+                    selected = options[(options.index(selected) + step) % len(options)]
+                elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
+                    choice = selected
+                elif event.key == pygame.K_1:
+                    choice = "normal"
+                elif event.key == pygame.K_2:
+                    choice = "hard"
+            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                pos = screen_to_virtual(event.pos)
+                if pos is not None:
+                    choice = next((d for d in options if BTN_DIFFICULTY[d].collidepoint(pos)), None)
+            if choice in options:
+                sfx.play("pickup")
+                return choice
+        canvas.blit(_gradient(), (0, 0))
+        head = fonts[64].render("選擇難度", FONT_ANTIALIAS, (255, 230, 120))
+        canvas.blit(head, head.get_rect(center=(SCREEN_W // 2, SCREEN_H // 2 - 180)))
+        for d in options:
+            key = "1" if d == "normal" else "2"
+            _button(canvas, BTN_DIFFICULTY[d], f"{DIFFICULTY_LABELS[d]} ({key})", fonts[48], d == selected)
+        tip = fonts[32].render("點按鈕，或用 ← → 和 Enter　Esc 回到地圖", FONT_ANTIALIAS, (230, 220, 255))
+        canvas.blit(tip, tip.get_rect(center=(SCREEN_W // 2, SCREEN_H // 2 + 160)))
+        _present(pygame.display.get_surface(), canvas)
+        pygame.display.flip()
 
 
 def run_rhythm():
-    """玩音遊（含失敗後重試）。過關回傳 True；中途 Esc 或失敗後選「返回地圖」回傳 False。"""
+    """選難度並玩音遊，結算後可重玩或重選難度。這次進來只要過關過一次就回傳 True。"""
     canvas = get_virtual_screen()
     clock = pygame.time.Clock()
     fonts = {n: _make_font(n) for n in (32, 48, 64)}
     pygame.key.stop_text_input()                 # 避免中文輸入法吃掉 D F J K
-    target = canvas
-    target.blit(_gradient(), (0, 0))
+    canvas.blit(_gradient(), (0, 0))
     s = fonts[48].render("載入中……", FONT_ANTIALIAS, (255, 255, 255))
-    target.blit(s, s.get_rect(center=(SCREEN_W // 2, SCREEN_H // 2)))
+    canvas.blit(s, s.get_rect(center=(SCREEN_W // 2, SCREEN_H // 2)))
     _present(pygame.display.get_surface(), canvas)
     pygame.display.flip()
     music.stop(0)                                 # 地圖 BGM 先停，改用 mixer.music 播音遊配樂
     song = _load_song()
     mouse = (0, 0)
+    won = False
+    difficulty = "normal"
+    choosing = True
     try:
         while True:
-            result = _play_round(canvas, clock, fonts, song)
-            if result is None:
-                return False                            # Esc：直接回地圖
-            rd = result
-            if rd.perfect():
+            if choosing:
+                picked = _choose_difficulty(canvas, clock, fonts, difficulty)
+                if picked is None:
+                    return won
+                difficulty, choosing = picked, False
+            rd = _play_round(canvas, clock, fonts, song, difficulty)
+            if rd is None:
+                return won                              # Esc：直接回地圖
+            if rd.passed():
+                won = True
+                achievements.unlock(ACHIEVEMENT_ID)     # 當下就解鎖，之後重玩失敗也不會收回
+                sfx.play("success")
+            if difficulty == "hard" and rd.perfect():
                 achievements.unlock(MASTER_ACHIEVEMENT_ID)
             pygame.event.clear()
-            while True:                                 # 結算畫面
+            choice = None
+            while choice is None:                       # 結算畫面
                 clock.tick(60)
-                choice = None
                 for event in pygame.event.get():
                     if event.type == pygame.QUIT:
                         _quit()
@@ -575,40 +598,40 @@ def run_rhythm():
                     if event.type == pygame.MOUSEMOTION:
                         mouse = screen_to_virtual(event.pos, clamp=True)
                     elif event.type == pygame.KEYDOWN:
-                        if rd.passed() and event.key in (pygame.K_RETURN, pygame.K_SPACE, pygame.K_ESCAPE):
-                            choice = "ok"
-                        elif not rd.passed() and event.key in (pygame.K_r, pygame.K_RETURN, pygame.K_SPACE):
+                        if event.key == pygame.K_r:
                             choice = "retry"
-                        elif not rd.passed() and event.key == pygame.K_ESCAPE:
+                        elif event.key == pygame.K_c:
+                            choice = "select"
+                        elif event.key == pygame.K_ESCAPE:
                             choice = "leave"
+                        elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
+                            choice = "leave" if rd.passed() else "retry"
                     elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                         pos = screen_to_virtual(event.pos)
                         if pos is None:
                             continue
-                        if rd.passed() and BTN_OK.collidepoint(pos):
-                            choice = "ok"
-                        elif not rd.passed() and BTN_RETRY.collidepoint(pos):
+                        if BTN_RETRY.collidepoint(pos):
                             choice = "retry"
-                        elif not rd.passed() and BTN_LEAVE.collidepoint(pos):
+                        elif BTN_SELECT.collidepoint(pos):
+                            choice = "select"
+                        elif BTN_LEAVE.collidepoint(pos):
                             choice = "leave"
-                if choice:
-                    sfx.play("cancel" if choice == "leave" else "success" if choice == "ok" else "pickup")
-                    break
-                _draw_field(canvas, rd, track()["length"], fonts, True)
-                _draw_result(canvas, rd, fonts, mouse)
-                _present(pygame.display.get_surface(), canvas)
-                pygame.display.flip()
-            if choice == "ok":
-                return True
+                if choice is None:
+                    _draw_field(canvas, rd, rd.track["length"], fonts, True)
+                    _draw_result(canvas, rd, fonts, mouse)
+                    _present(pygame.display.get_surface(), canvas)
+                    pygame.display.flip()
+            sfx.play("cancel" if choice == "leave" else "pickup")
             if choice == "leave":
-                return False
+                return won
+            choosing = choice == "select"
     finally:
         _stop_song()                                  # 不管怎麼離開都把配樂停掉
 
 
-def _play_round(canvas, clock, fonts, song):
+def _play_round(canvas, clock, fonts, song, difficulty):
     """玩一次。打完回傳 _Round；按 Esc 回傳 None。"""
-    rd = _Round()
+    rd = _Round(difficulty)
     pygame.event.clear()
     # 開始前：等玩家按空白鍵
     while True:
@@ -629,7 +652,7 @@ def _play_round(canvas, clock, fonts, song):
         if go:
             break
         _draw_field(canvas, rd, -2.0, fonts, False)
-        tip = fonts[48].render(track()["intro"], FONT_ANTIALIAS, (255, 255, 255))
+        tip = fonts[48].render(rd.track["intro"], FONT_ANTIALIAS, (255, 255, 255))
         tr = tip.get_rect(center=(SCREEN_W // 2, SCREEN_H // 2 - 60))
         _panel(canvas, tr.inflate(60, 30), (0, 0, 0, 200), (255, 214, 90), 3, 14)
         canvas.blit(tip, tr)
@@ -658,7 +681,7 @@ def _play_round(canvas, clock, fonts, song):
                     _play_drum()
                     rd.press(lane, now)
         rd.update(now, dt)
-        if now >= track()["length"]:
+        if now >= rd.track["length"]:
             _stop_song()
             return rd
         _draw_field(canvas, rd, now, fonts, True)
@@ -671,8 +694,6 @@ def play_nailong_event():
     play_dialogue(DIALOGUE)
     won = run_rhythm()
     pygame.event.clear()
-    if won:
-        achievements.unlock(ACHIEVEMENT_ID)
     return won
 
 

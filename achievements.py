@@ -68,10 +68,10 @@ ACHIEVEMENT_DEFS = [
         "description": "在大草地擊敗了冒牌貨，證明了誰才是真正的奶龍！",
     },
     {
-        # 大草坪音遊命中率 100%（全部 PERFECT）時解鎖（rhythm_game.run_rhythm）
+        # 大草坪音遊 Hard 難度命中率 100%（全部 PERFECT）時解鎖（rhythm_game.run_rhythm）
         "id": "rhythm_master",
         "title": "音遊大師",
-        "description": "在奶龍音遊中獲得 100% 命中率",
+        "description": "在奶龍音遊 Hard 難度中獲得 100% 命中率",
     },
     {
         # 舊紙地圖（一筆畫）按下「什麼是 Euler path？」時解鎖（euler_map.run_euler_map）
