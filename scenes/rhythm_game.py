@@ -1,4 +1,4 @@
-"""大草坪彩蛋「我才是奶龍」：短短的 4 軌下落式音遊（約 23 秒）。
+"""大草坪彩蛋「我才是奶龍」：短短的 4 軌下落式音遊（約 27 秒）。
 
 流程：校園大地圖大草坪上的音符 → 按 E → 對話 nailong_intro（「你有沒有聽到甚麼聲音」「我是奶龍」「我才是奶龍」）
       → 音遊 → 命中率達 PASS_ACCURACY 就過關，回到地圖時解鎖成就 real_nailong「我才是奶龍」
@@ -7,15 +7,19 @@
 操作：D F J K（也可以用 ← ↓ ↑ →）對應四條軌道，音符碰到判定線時按下。
 判定：Perfect ±PERFECT_MS、Good ±GOOD_MS，音符過了判定線 GOOD_MS 還沒按就是 Miss；沒有音符時亂按不扣分。
 
-音樂和譜面來自同一份 SONG（每小節 8 個八分音符）：旋律的每個音就是一顆音符，音高決定軌道。
-音檔 assets/bgm/nailong_rhythm.wav 由 tools/make_nailong_rhythm.py 用 render_song() 產生；
-找不到音檔時會在遊戲裡現場合成（比較慢，會先顯示「載入中」）。
+音樂和譜面來自同一份 SONG（原創 chiptune，BPM 132，每小節 8 個八分音符）：前奏之後旋律的每個音就是一顆音符，
+音高決定軌道，所以音符一定落在節拍上。音檔 assets/bgm/nailong_rhythm.wav 由 tools/make_nailong_rhythm.py
+用 render_song() 產生；找不到音檔時會在遊戲裡現場合成（比較慢，會先顯示「載入中」）。
+播放用 pygame.mixer.music，遊戲時間以 pygame.mixer.music.get_pos() 校正（見 _SongClock）；
+打完、Esc、結算後離開都會停掉配樂，回到地圖再由地圖重新播 BGM。
+本機另外放了 assets/bgm/nailong_rhythm.mp3 和 tools/make_nailong_beatmap.py 產生的譜面時，改用那份（見 track()）。
 
 用法：
     from scenes.rhythm_game import play_nailong_event
     play_nailong_event()      # 對話＋音遊（含重試）；過關回傳 True 並解鎖成就
 """
 import array
+import json
 import io
 import math
 import random
@@ -32,41 +36,60 @@ from scenes.dialogue_scene import (
     play_dialogue, screen_to_virtual,
 )
 
-SONG_PATH = Path(__file__).resolve().parent.parent / "assets" / "bgm" / "nailong_rhythm.wav"
+BGM_DIR = Path(__file__).resolve().parent.parent / "assets" / "bgm"
+SONG_PATH = BGM_DIR / "nailong_rhythm.wav"                  # 原創合成配樂（進 git）
+MP3_PATH = BGM_DIR / "nailong_rhythm.mp3"                   # 本機自己放的音檔（.gitignore，不進 git）
+BEATMAP_PATH = BGM_DIR / "nailong_rhythm_beatmap.json"      # mp3 的譜面，由 tools/make_nailong_beatmap.py 產生
 ACHIEVEMENT_ID = "real_nailong"
 DIALOGUE = "nailong_intro"
 
 # ---------------- 曲子與譜面 ----------------
-BPM = 128
+# 原創 chiptune：C 大調五聲音階，BPM 132，14 小節（約 25.5 秒）＋收尾 1.3 秒（最後 0.5 秒淡出）。
+#   第 0 小節　　前奏：只有大鼓、鈸和貝斯
+#   第 1 小節　　前奏：「我是奶龍／我才是奶龍」的叫喚樂句（只有聲音、不出音符），尾巴小鼓滾奏
+#   第 2~9 小節　洗腦主段：同一句 hook 重複兩輪，第二輪換尾巴
+#   第 10~13 小節 副歌衝刺：鼓加密、旋律爬升，最後一個長音收尾
+BPM = 132
 BEAT = 60 / BPM
 EIGHTH = BEAT / 2
 RATE = 22050                 # 合成取樣率（單聲道）
 NOTE_HZ = {
     "C3": 130.81, "F2": 87.31, "G2": 98.00, "A2": 110.00,
     "C4": 261.63, "D4": 293.66, "E4": 329.63, "G4": 392.00, "A4": 440.00,
-    "C5": 523.25, "D5": 587.33, "E5": 659.25,
+    "C5": 523.25, "D5": 587.33, "E5": 659.25, "G5": 783.99,
 }
 LANE_OF = {"C4": 0, "D4": 0, "E4": 1, "G4": 1, "A4": 2, "C5": 2, "D5": 3, "E5": 3}   # 音越高越右邊
-# 每小節 8 格八分音符；"-" 是休止或延長。前兩小節只有鼓和貝斯（預備拍），最後一小節收尾
+INTRO_BARS = 2               # 前奏小節數：不出音符
+# 每小節 8 格八分音符；"-" 是休止或延長
 SONG = [
-    "- - - - - - - -", "- - - - - - - -",
-    "C5 - A4 - G4 - E4 -", "G4 - A4 - C5 - - -",
-    "E5 - D5 - C5 - A4 -", "G4 - E4 - G4 - - -",
-    "C5 C5 A4 - G4 G4 E4 -", "D4 - E4 - G4 - A4 -",
-    "C5 - E5 - D5 C5 A4 -", "G4 - A4 - C5 - - -",
-    "E5 D5 C5 A4 G4 A4 C5 -", "C5 - - - C4 - - -",
+    "- - - - - - - -",
+    "G4 A4 C5 - G4 A4 C5 E5",                     # 我 是 奶 龍 ／ 我 才 是 奶龍（前奏叫喚，不算譜面）
+    "C5 - C5 A4 G4 - E4 -", "G4 G4 A4 - C5 - - -",
+    "E5 - E5 D5 C5 - A4 -", "G4 A4 G4 - E4 - - -",
+    "C5 - C5 A4 G4 - E4 -", "D4 E4 G4 - A4 - - -",
+    "E5 - D5 - C5 A4 G4 -", "A4 - C5 - D5 - E5 -",
+    "C5 C5 E5 - D5 C5 A4 -", "G4 - A4 C5 - A4 G4 -",
+    "E5 D5 C5 A4 G4 E4 D4 -", "C4 - - - C5 - - -",
 ]
 BASS = ["C3", "A2", "F2", "G2"]      # 每小節的貝斯根音（四小節一輪）
-TAIL_SEC = 1.2                       # 最後一小節後再留一點時間
+DROP_BAR = 10                        # 從這小節開始鼓加密
+TAIL_SEC = 1.3                       # 最後一小節後再留一點時間
+FADE_SEC = 0.5                       # 結尾淡出
+
+
+def bar_time(bar, k=0):
+    return bar * 8 * EIGHTH + k * EIGHTH
 
 
 def chart():
-    """[(秒數, 軌道, 音名), ...]，依時間排序。"""
+    """[(秒數, 軌道, 音名), ...]，依時間排序；前奏不出音符。"""
     out = []
     for bar, line in enumerate(SONG):
+        if bar < INTRO_BARS:
+            continue
         for k, tok in enumerate(line.split()):
             if tok != "-":
-                out.append((bar * 8 * EIGHTH + k * EIGHTH, LANE_OF[tok], tok))
+                out.append((bar_time(bar, k), LANE_OF[tok], tok))
     return out
 
 
@@ -100,27 +123,42 @@ def render_song(rate=RATE):
     def noise(t):
         return rng.uniform(-1, 1)
 
+    last = len(SONG) - 1
     for bar, line in enumerate(SONG):
-        t0 = bar * 8 * EIGHTH
-        for b in range(4):                                     # 鼓：大鼓 1、3 拍，小鼓 2、4 拍，每個八分音符一下鈸
+        t0 = bar_time(bar)
+        drop = bar >= DROP_BAR
+        for b in range(4):
             tb = t0 + b * BEAT
-            if b % 2 == 0:
-                add(tb, 0.12, kick, 0.55)
-            else:
-                add(tb, 0.10, noise, 0.25)
-            add(tb + EIGHTH, 0.03, noise, 0.10)
-            add(tb, 0.03, noise, 0.07)
-            root = NOTE_HZ[BASS[bar % 4]]                       # 貝斯：根音、八度交替
-            add(tb, BEAT * 0.9, tri(root * (2 if b % 2 else 1)), 0.30)
+            if bar == last and b >= 1:                           # 最後一小節只留第一拍，讓長音收尾
+                continue
+            add(tb, 0.12, kick, 0.55)                            # 四拍都有大鼓（four-on-the-floor）
+            if b % 2 == 1 and bar > 0:
+                add(tb, 0.10, noise, 0.25)                       # 小鼓：2、4 拍
+            add(tb + EIGHTH, 0.03, noise, 0.12)                  # 反拍鈸
+            if drop:
+                add(tb + EIGHTH, 0.10, kick, 0.25)               # 副歌：反拍補一下輕大鼓
+            root = NOTE_HZ[BASS[bar % 4]]                         # 貝斯：八分音符根音、八度交替
+            add(tb, EIGHTH * 0.9, tri(root), 0.32)
+            add(tb + EIGHTH, EIGHTH * 0.9, tri(root * 2), 0.26)
+        if bar == INTRO_BARS - 1:                                # 前奏尾巴：小鼓滾奏
+            for k in range(4):
+                add(t0 + 6 * EIGHTH + k * EIGHTH / 2, 0.06, noise, 0.12 + 0.04 * k)
         toks = line.split()
-        for k, tok in enumerate(toks):                          # 旋律：音長延續到下一個音之前
+        for k, tok in enumerate(toks):                           # 旋律：音長延續到下一個音之前
             if tok == "-":
                 continue
             length = 1
             while k + length < len(toks) and toks[k + length] == "-":
                 length += 1
-            add(t0 + k * EIGHTH, min(length, 3) * EIGHTH * 0.95, square(NOTE_HZ[tok]), 0.22)
-            add(t0 + k * EIGHTH, 0.06, square(NOTE_HZ[tok] * 2, 0.5), 0.08)   # 咚的一下起音
+            start, f = t0 + k * EIGHTH, NOTE_HZ[tok]
+            dur = (6 if bar == last else min(length, 3)) * EIGHTH * 0.95
+            add(start, dur, square(f), 0.22)
+            add(start, 0.06, square(f * 2, 0.5), 0.08)           # 咚的一下起音
+            if drop:
+                add(start, dur * 0.8, square(f * 2, 0.125), 0.05)  # 副歌：加一層高八度
+    fade = int(FADE_SEC * rate)
+    for i in range(fade):
+        mix[n - fade + i] *= 1 - i / fade
     peak = max(1e-6, max(abs(v) for v in mix))
     scale = 32767 * 0.9 / peak
     return array.array("h", (int(v * scale) for v in mix))
@@ -136,23 +174,80 @@ def song_wav_bytes(rate=RATE):
     return buf.getvalue()
 
 
+_track_cache = {}
+
+
+def track():
+    """這次音遊用的曲子：{"path", "notes": [(秒, 軌道)], "length", "intro"}。
+    本機有 mp3 和它的譜面就用 mp3，否則用合成配樂與 SONG 譜面。"""
+    if "t" not in _track_cache:
+        t = None
+        if MP3_PATH.exists() and BEATMAP_PATH.exists():
+            try:
+                data = json.loads(BEATMAP_PATH.read_text(encoding="utf-8"))
+                notes = sorted((float(n[0]), int(n[1])) for n in data["notes"])
+                t = {"path": MP3_PATH, "notes": notes, "length": float(data["length"]) + 0.3,
+                     "intro": "按空白鍵開始（音符一開始就會掉下來）"}
+                print(f"[rhythm_game] 使用本機音檔 {MP3_PATH.name}（{len(notes)} 顆音符）")
+            except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
+                print(f"[rhythm_game] 譜面 {BEATMAP_PATH.name} 讀取失敗，改用合成配樂：{e}")
+        if t is None:
+            t = {"path": SONG_PATH, "notes": [(tm, lane) for tm, lane, _ in chart()], "length": song_length(),
+                 "intro": "按空白鍵開始（前兩小節是預備拍）"}
+        _track_cache["t"] = t
+    return _track_cache["t"]
+
+
 _sound_cache = {}
 
 
-def _song_sound():
+def _load_song():
+    """把配樂載進 pygame.mixer.music（找不到音檔就現場合成）。成功回傳 True。"""
     if not pygame.mixer.get_init():
-        return None
-    if "song" not in _sound_cache:
-        try:
-            if SONG_PATH.exists():
-                _sound_cache["song"] = pygame.mixer.Sound(str(SONG_PATH))
-            else:
-                print(f"[rhythm_game] 找不到 {SONG_PATH}，改為現場合成")
-                _sound_cache["song"] = pygame.mixer.Sound(file=io.BytesIO(song_wav_bytes()))
-        except pygame.error as e:
-            print(f"[rhythm_game] 載入音樂失敗：{e}")
-            _sound_cache["song"] = None
-    return _sound_cache["song"]
+        return False
+    try:
+        path = track()["path"]
+        if path.exists():
+            pygame.mixer.music.load(str(path))
+        else:
+            print(f"[rhythm_game] 找不到 {SONG_PATH}，改為現場合成")
+            if "wav" not in _sound_cache:
+                _sound_cache["wav"] = song_wav_bytes()
+            pygame.mixer.music.load(io.BytesIO(_sound_cache["wav"]), "wav")
+        return True
+    except pygame.error as e:
+        print(f"[rhythm_game] 載入音樂失敗：{e}")
+        return False
+
+
+def _stop_song():
+    if pygame.mixer.get_init():
+        pygame.mixer.music.stop()
+
+
+class _SongClock:
+    """遊戲時間＝音樂播放位置。平常用 get_ticks() 讓畫面平順，每幀拿 pygame.mixer.music.get_pos() 校正：
+    差很多（> RESYNC_SEC）就直接對齊，差一點就慢慢拉回來，避免 get_pos() 的跳動讓音符抖動。"""
+
+    RESYNC_SEC = 0.08
+
+    def __init__(self, playing):
+        self.playing = playing
+        self.start = pygame.time.get_ticks()
+
+    def now(self):
+        ticks = pygame.time.get_ticks()
+        t = (ticks - self.start) / 1000
+        if self.playing and pygame.mixer.get_init():
+            pos = pygame.mixer.music.get_pos()
+            if pos > 0:
+                diff = pos / 1000 - t
+                if abs(diff) > self.RESYNC_SEC:
+                    self.start = ticks - pos
+                else:
+                    self.start -= diff * 100            # 每幀拉回 1/10（秒 → 毫秒 ×1000 ×0.1）
+                t = (ticks - self.start) / 1000
+        return t - AUDIO_LATENCY
 
 
 # ---------------- 遊戲設定 ----------------
@@ -209,7 +304,7 @@ class _Round:
     """一次遊玩的狀態。"""
 
     def __init__(self):
-        self.notes = [{"t": t, "lane": lane, "hit": None} for t, lane, _ in chart()]
+        self.notes = [{"t": t, "lane": lane, "hit": None} for t, lane in track()["notes"]]
         self.score = self.combo = self.max_combo = 0
         self.counts = {"PERFECT": 0, "GOOD": 0, "MISS": 0}
         self.popup = None                     # (文字, 剩餘 ms)
@@ -312,7 +407,7 @@ def _draw_field(target, rd, now, fonts, started):
         s = fonts[32].render(f"{label}  {val}", FONT_ANTIALIAS,
                              JUDGE_COLORS.get(label, (255, 255, 255)))
         target.blit(s, (side_x, TOP_Y + 20 + k * 56))
-    prog = max(0.0, min(1.0, now / song_length())) if started else 0.0
+    prog = max(0.0, min(1.0, now / track()["length"])) if started else 0.0
     bar = pygame.Rect(LANE_X0, TOP_Y - 26, LANES * LANE_W, 12)
     pygame.draw.rect(target, (60, 50, 90), bar, border_radius=6)
     pygame.draw.rect(target, (255, 214, 90), (bar.x, bar.y, int(bar.w * prog), bar.h), border_radius=6)
@@ -364,8 +459,8 @@ def run_rhythm():
     target.blit(s, s.get_rect(center=(SCREEN_W // 2, SCREEN_H // 2)))
     _present(pygame.display.get_surface(), canvas)
     pygame.display.flip()
-    song = _song_sound()
-    music.stop(300)
+    music.stop(0)                                 # 地圖 BGM 先停，改用 mixer.music 播音遊配樂
+    song = _load_song()
     mouse = (0, 0)
     try:
         while True:
@@ -404,7 +499,7 @@ def run_rhythm():
                 if choice:
                     sfx.play("cancel" if choice == "leave" else "success" if choice == "ok" else "pickup")
                     break
-                _draw_field(canvas, rd, song_length(), fonts, True)
+                _draw_field(canvas, rd, track()["length"], fonts, True)
                 _draw_result(canvas, rd, fonts, mouse)
                 _present(pygame.display.get_surface(), canvas)
                 pygame.display.flip()
@@ -413,8 +508,7 @@ def run_rhythm():
             if choice == "leave":
                 return False
     finally:
-        if song is not None:
-            song.stop()
+        _stop_song()                                  # 不管怎麼離開都把配樂停掉
 
 
 def _play_round(canvas, clock, fonts, song):
@@ -440,21 +534,21 @@ def _play_round(canvas, clock, fonts, song):
         if go:
             break
         _draw_field(canvas, rd, -2.0, fonts, False)
-        tip = fonts[48].render("按空白鍵開始（前兩小節是預備拍）", FONT_ANTIALIAS, (255, 255, 255))
+        tip = fonts[48].render(track()["intro"], FONT_ANTIALIAS, (255, 255, 255))
         tr = tip.get_rect(center=(SCREEN_W // 2, SCREEN_H // 2 - 60))
         _panel(canvas, tr.inflate(60, 30), (0, 0, 0, 200), (255, 214, 90), 3, 14)
         canvas.blit(tip, tr)
         _present(pygame.display.get_surface(), canvas)
         pygame.display.flip()
 
-    if song is not None:
-        song.set_volume(min(1.0, music._volume * 5))       # 背景音樂預設 0.1 很小聲，音遊要聽得到節奏
-        song.play()
-    start = pygame.time.get_ticks()
+    if song:
+        pygame.mixer.music.set_volume(min(1.0, music._volume * 5))   # 背景音樂預設 0.1 很小聲，音遊要聽得到節奏
+        pygame.mixer.music.play()
+    song_clock = _SongClock(bool(song))
     clock.tick()
     while True:
         dt = clock.tick(60)
-        now = (pygame.time.get_ticks() - start) / 1000 - AUDIO_LATENCY
+        now = song_clock.now()
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 _quit()
@@ -462,14 +556,14 @@ def _play_round(canvas, clock, fonts, song):
                 continue
             if event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
-                    if song is not None:
-                        song.stop()
+                    _stop_song()
                     return None
                 lane = KEYS.get(event.key)
                 if lane is not None:
                     rd.press(lane, now)
         rd.update(now, dt)
-        if now >= song_length():
+        if now >= track()["length"]:
+            _stop_song()
             return rd
         _draw_field(canvas, rd, now, fonts, True)
         _present(pygame.display.get_surface(), canvas)
