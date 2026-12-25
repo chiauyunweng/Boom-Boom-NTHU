@@ -99,6 +99,11 @@ def load(data):
     else:
         state["found"] = [f for f in data.get("found") or [] if isinstance(f, int) and 0 <= f < len(LOOSE_TILES)]
     state["solved"] = bool(data.get("solved"))
+    if state["solved"]:                                  # 拼好了就一定 16 塊都有（跳到化學館時只給 solved）
+        state["main"] = True
+        if not state["spots"]:
+            _pick_spots()
+        state["found"] = list(range(len(LOOSE_TILES)))
     state["swapped"] = bool(data.get("swapped"))
     b = data.get("board")
     if isinstance(b, list) and sorted(b) == list(range(N * N)):
