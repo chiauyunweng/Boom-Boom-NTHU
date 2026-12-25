@@ -10,7 +10,7 @@
                   釣魚關卡照 required_items() 知道要釣哪些物品、各幾個；情書有 LETTER_CHANCE 的機率出現。
                   第一階段的剪影和第二階段的方塊是同一個 board；棋盤左邊的 Reset 會還原成這次抽到的初始盤面
                   （倒數照跑、已填裝的物品不用重放）
-                  卡住時（剩 HINT_ALWAYS_SEC 秒以內，或 HINT_IDLE_SEC 秒沒動）會用箭頭提示最佳下一步：
+                  Reset 下面的「提示」按鈕：按一次就用箭頭提示一步最佳下一步（推了之後箭頭就收起來，要再按）：
                   klotski.Solver 在背景（每幀幾毫秒）算出每個盤面離出口幾步，玩家亂推也會跟著最新盤面更新
         氫化鋁鋰推出右側出口 → alchemy_succeed → ending_succeed
         時間到                → alchemy_failed
@@ -81,9 +81,7 @@ VERTICAL_ITEMS = ["學生腐爛的夢想", "漁父的包包"]
 LETTER_ITEM = "卡比獸的情書"
 LETTER_CHANCE = 0.6
 
-# 華容道提示：剩這麼多秒以內一直顯示；在那之前，超過 HINT_IDLE_SEC 秒沒移動方塊也會顯示（動了就收起來）
-HINT_ALWAYS_SEC = 120
-HINT_IDLE_SEC = 25
+# 華容道提示：按「提示」按鈕才顯示一步（盤面一變就收起來）
 HINT_COLOR_ARROW = (255, 225, 90)
 SOLVER_BUDGET_MS = 3                                       # 求解器每幀最多算幾毫秒
 
@@ -116,6 +114,8 @@ MISSING_TOAST = "材料不夠！回成功湖再釣一些吧"
 RESET_RECT = pygame.Rect(0, 0, 240, 100)          # 棋盤左側「Reset」（第二階段才出現，跟釣魚按鈕同一位置）
 RESET_RECT.midright = FISH_RECT.midright
 RESET_LABEL = ("Reset", "盤面重來")
+HINT_RECT = RESET_RECT.move(0, RESET_RECT.h + 30)  # Reset 下面「提示」（第二階段才出現）
+HINT_LABEL = ("提示", "下一步怎麼推")
 MAP_RECT = map_button_rect("bottomright")   # 右下角紅色圖釘按鈕「大地圖」（右上角是倒數）
 
 TEXT_COLOR = (255, 255, 255)
@@ -480,13 +480,13 @@ def _draw_fish_button(target, font, hover):
         target.blit(label, label.get_rect(midtop=(FISH_RECT.centerx, y + k * (font.get_linesize() + 8))))
 
 
-def _draw_reset_button(target, font, hover):
-    _panel(target, RESET_RECT, (70, 50, 20, 240) if hover else (10, 10, 25, 210),
-           ACCENT if hover else SLOT_BORDER, 4, 18)
-    y = RESET_RECT.centery - font.get_linesize()
-    for k, text in enumerate(RESET_LABEL):
-        label = font.render(text, FONT_ANTIALIAS, ACCENT if hover or not k else HINT_COLOR)
-        target.blit(label, label.get_rect(midtop=(RESET_RECT.centerx, y + k * (font.get_linesize() + 8))))
+def _draw_reset_button(target, font, hover, rect=RESET_RECT, lines=RESET_LABEL, active=False):
+    _panel(target, rect, (70, 50, 20, 240) if hover or active else (10, 10, 25, 210),
+           ACCENT if hover or active else SLOT_BORDER, 4, 18)
+    y = rect.centery - font.get_linesize()
+    for k, text in enumerate(lines):
+        label = font.render(text, FONT_ANTIALIAS, ACCENT if hover or active or not k else HINT_COLOR)
+        target.blit(label, label.get_rect(midtop=(rect.centerx, y + k * (font.get_linesize() + 8))))
 
 
 def _draw_map_button(target, font, hover):
@@ -521,8 +521,7 @@ def run_alchemy(items=None):
     board = Board(level["rows"])              # 第一階段的剪影、第二階段的方塊都是這一個 board
     tiles = [_Tile(b, item, images[item]) for b, item in zip(board.blocks, plan["items"])]
     solver = Solver.for_board(board)         # 同一組盤面只算一次（重玩、Reset 都直接用）
-    idle_ms = 0                              # 第二階段多久沒移動方塊
-    last_key = _board_key(board)
+    hint_for = None                          # 按「提示」時的盤面；盤面還是它就顯示箭頭，推了就收起來
     next_move, hint_key = None, None         # 目前提示的最佳下一步 (方塊, 方向)，以及它是算哪個盤面的
 
     # 上方物品欄：置中排成一排
@@ -623,8 +622,11 @@ def run_alchemy(items=None):
                     board = Board(level["rows"])
                     for b, t in zip(board.blocks, tiles):
                         t.pos = [float(v) for v in _cell_pos(b)]
-                    sliding = None
+                    sliding = hint_for = None
                     sfx.play("slide")
+                elif unlocked and success_ms is None and HINT_RECT.collidepoint(mouse):
+                    hint_for = _board_key(board)                # 提示一步
+                    sfx.play("pickup")
                 elif unlocked:
                     sliding = _block_at(board, mouse)
                     if sliding is not None:
@@ -681,12 +683,8 @@ def run_alchemy(items=None):
         if not solver.done:
             solver.step(SOLVER_BUDGET_MS)
         key = _board_key(board)
-        if key != last_key:
-            last_key, idle_ms = key, 0
-        elif unlocked and success_ms is None:
-            idle_ms += dt
         show_hint = (unlocked and success_ms is None and sliding is None and not manual_open
-                     and (remaining_ms <= HINT_ALWAYS_SEC * 1000 or idle_ms >= HINT_IDLE_SEC * 1000))
+                     and hint_for == key)
         if show_hint and hint_key != key:
             next_move = solver.next_move(board)               # 求解器還沒算完時是 None，算完下一幀就有
             hint_key = key if next_move is not None else None
@@ -750,6 +748,8 @@ def run_alchemy(items=None):
                           not dragging and not manual_open and MANUAL_ICON_RECT.collidepoint(mouse))
         if unlocked and success_ms is None:
             _draw_reset_button(target, font, sliding is None and not manual_open and RESET_RECT.collidepoint(mouse))
+            _draw_reset_button(target, font, sliding is None and not manual_open and HINT_RECT.collidepoint(mouse),
+                               HINT_RECT, HINT_LABEL, active=show_hint)
         if missing and not unlocked:
             _draw_fish_button(target, font, not dragging and not manual_open and FISH_RECT.collidepoint(mouse))
         if success_ms is None:
@@ -768,8 +768,10 @@ def run_alchemy(items=None):
                 text, color = (UNLOCK_TOAST, ACCENT) if unlocked else (MISSING_TOAST, WARN_COLOR)
             elif unlocked and show_hint and next_move is not None and hint_key == key:
                 text, color = f"提示：照箭頭推一格（最少還要 {solver.steps_left(board)} 步）", HINT_COLOR_ARROW
+            elif unlocked and show_hint:
+                text, color = "提示計算中……", HINT_COLOR_ARROW
             elif unlocked:
-                text, color = "拖曳或點擊方塊，把紅色的氫化鋁鋰推出右側出口", HINT_COLOR
+                text, color = "拖曳或點擊方塊，把紅色的氫化鋁鋰推出右側出口（卡住可以按「提示」）", HINT_COLOR
             else:
                 text, color = "將物品拖曳到形狀相符的剪影上（點擊說明書可閱讀）", HINT_COLOR
             hint = font.render(text, FONT_ANTIALIAS, color)
