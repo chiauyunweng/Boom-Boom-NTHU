@@ -15,6 +15,7 @@
     第二階段：成功 → 顯示物品（按 SPACE 回到第一階段）；失敗 → 顯示「沒釣到東西。」2 秒後自動回到第一階段
     物品可以重複釣到。要釣什麼、各幾個由這一輪化學館的華容道決定（alchemy_scene.required_items()），
     畫面上不寫出需要什麼；還缺的物品比較容易上鉤（NEED_WEIGHT）。
+    還沒有氫化鋁鋰時，這次釣魚的前 3 次釣起之中一定有一次是它（GUARANTEED_ITEM / GUARANTEED_WITHIN）。
     清單全部湊齊時先正常拿到最後一個物品（all_items_collected = True）；湊齊之後「下一次」釣起來的
     就是離散數學老師 → 直接結束（last_fished_out = True，接 fishing_quit）。進來時就已經湊齊也一樣：下一次釣起就是老師。
     任何時候（收線動畫中除外）都可以按右上角「大地圖」或 ESC 離開，已釣到的物品會帶走。
@@ -76,6 +77,8 @@ HINT_MOVING = "按 SPACE 停止判定線"
 OVERLAY_ALPHA = 170            # 物品畫面的半透明黑底（0~255）
 
 NEED_WEIGHT = 4               # 還沒湊夠數量的物品上鉤機率是其他物品的幾倍
+GUARANTEED_ITEM = "氫化鋁鋰"   # 華容道的目標方塊：還沒有的話，這次釣魚的前 GUARANTEED_WITHIN 次一定會釣到
+GUARANTEED_WITHIN = 3
 
 # 右上角紅色圖釘按鈕：離開成功湖、打開校園大地圖（左上角是音量等按鈕）
 from scenes.campus_map import draw_map_button, map_button_rect
@@ -200,6 +203,10 @@ class FishingGame:
                           for n in (owned or []) if n in by_name]               # 之前已經釣到的（可重複）
         self.needed = dict(needed or {})                                       # {物品名稱: 需要幾個}
         self.all_items_collected = self.complete()          # True：下一次釣起來的就是離散數學老師
+        self.catches = 0                                    # 這次釣魚成功釣起幾次
+        # 前 GUARANTEED_WITHIN 次裡隨機挑一次一定是氫化鋁鋰（已經有了就不保證）
+        self.guaranteed_at = (None if self.count(GUARANTEED_ITEM) or GUARANTEED_ITEM not in by_name
+                              else random.randrange(GUARANTEED_WITHIN))
         self.current = None
 
         # --- 文字 ---
@@ -270,7 +277,11 @@ class FishingGame:
             self.fished_out = True
             self.done = True
             return
-        item = random.choices(self.items, weights=[self._weight(it) for it in self.items])[0]
+        if self.catches == self.guaranteed_at and not self.count(GUARANTEED_ITEM):
+            item = next(it for it in self.items if it["name"] == GUARANTEED_ITEM)
+        else:
+            item = random.choices(self.items, weights=[self._weight(it) for it in self.items])[0]
+        self.catches += 1
         self.inventory.append({"id": item["id"], "name": item["name"], "description": item["description"]})
         self.all_items_collected = self.complete()
         self.current = item
