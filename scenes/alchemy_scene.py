@@ -117,13 +117,14 @@ RESET_LABEL = ("Reset", "盤面重來")
 HINT_RECT = RESET_RECT.move(0, RESET_RECT.h + 30)  # Reset 下面「提示」（第二階段才出現）
 HINT_LABEL = ("提示", "下一步怎麼推")
 # 彩蛋：華容道最後 TA_PEEK_SEC 秒，小助教沿著畫面左右邊緣（或左下角）慢慢走一小段、停一下、淡出，
-# 再換一條路線出現，直到被點到或時間到。路線都避開棋盤、Reset／提示、說明書、物品欄、倒數與大地圖鈕。
+# 隔 TA_GAP_MS 再換一條路線出現，一直重複到被點到或時間到。路線都避開棋盤、Reset／提示、說明書、物品欄、倒數與大地圖鈕。
 # 點到他：倒數暫停 → 成就「你太菜了」→ 對話（alchemy_ta_mercy.json）→ 照 BFS 最短解自動把盤面推完 → 過關
 TA_PEEK_SEC = 30
 TA_SIZE = 80
 TA_FADE_MS = 350              # 出現／消失的淡入淡出
 TA_SPEED = 110                # 走路速度（px/秒）
 TA_PAUSE_MS = 700             # 走到終點後停一下
+TA_GAP_MS = 5000              # 退場（淡出完）後隔多久再從邊緣登場
 _TA_L, _TA_R = 30, SCREEN_W - 30 - TA_SIZE
 TA_ROUTES = [                 # (起點, 終點) 左上角座標；每次隨機挑一條、隨機決定順向或反向
     ((_TA_L, 250), (_TA_L, 560)),                 # 左側上段
@@ -204,7 +205,7 @@ def _panel(target, rect, fill, border, width=4, radius=18):
 
 
 class _WalkingTA:
-    """沿畫面邊緣散步的小助教：淡入 → 走一小段 → 停一下 → 淡出 → 換一條路線再來。"""
+    """沿畫面邊緣散步的小助教：淡入 → 走一小段 → 停一下 → 淡出 → 隔 TA_GAP_MS → 換一條路線再來。"""
 
     def __init__(self, rng=random):
         self.rng = rng
@@ -221,10 +222,15 @@ class _WalkingTA:
 
     def update(self, dt):
         self.t += dt
-        if self.t >= self.total_ms:
+        if self.t >= self.total_ms + TA_GAP_MS:
             self._next()
 
+    def visible(self):
+        return self.t < self.total_ms              # 退場後的間隔期間不畫、也點不到
+
     def alpha(self):
+        if not self.visible():
+            return 0.0
         return max(0.0, min(1.0, self.t / TA_FADE_MS, (self.total_ms - self.t) / TA_FADE_MS))
 
     def walking(self):
@@ -244,6 +250,8 @@ class _WalkingTA:
         return self.alpha() > 0.3
 
     def draw(self, target, font, hover):
+        if not self.visible():
+            return
         r = self.rect()
         img = _peek_ta_image()
         if self.walking():                                   # 走路時左右搖擺
@@ -588,10 +596,11 @@ def _draw_map_button(target, font, hover):
     draw_map_button(target, MAP_RECT, hover)
 
 
-def run_alchemy(items=None):
+def run_alchemy(items=None, time_left_sec=None, skip_matching=False):
     """執行小遊戲（配對 → 華容道）。氫化鋁鋰推出出口回傳 True；時間到回傳 False；
     玩家按「回成功湖釣魚」回傳 "fish"；按右下角「大地圖」回傳 "map"。
     items：釣到的物品名稱 list，可以重複（None = 剛好湊齊，測試用）。
+    time_left_sec、skip_matching：測試用（debug_levels）—— 倒數從幾秒開始、直接從第二階段（華容道）開始。
     盤面與每塊的物品來自這一輪的計畫 get_plan()（釣魚前就決定好，釣魚關卡照它算要釣什麼）。"""
     plan = get_plan()
     need = required_items()
@@ -632,8 +641,11 @@ def run_alchemy(items=None):
         empty = sum(t.item == name and not t.filled for t in tiles)
         return max(0, min(have[name] - filled, empty) - (dragging == name))
 
-    remaining_ms = TIME_LIMIT_SEC * 1000
-    unlocked = False            # False：第一階段（配對）；True：第二階段（華容道）
+    remaining_ms = (TIME_LIMIT_SEC if time_left_sec is None else time_left_sec) * 1000
+    unlocked = skip_matching    # False：第一階段（配對）；True：第二階段（華容道）
+    if skip_matching:
+        for t in tiles:
+            t.filled = True
     dragging = None             # 第一階段：正在拖曳的物品名稱
     drag_offset = (0, 0)
     returning = None            # 放錯後彈回物品欄的動畫：[物品名稱, x, y]
@@ -735,6 +747,8 @@ def run_alchemy(items=None):
                     for b, t in zip(board.blocks, tiles):
                         t.pos = [float(v) for v in _cell_pos(b)]
                     sliding = hint_for = None
+                    if ta is not None:
+                        ta = _WalkingTA()                # 重置：助教的登場循環也從頭開始
                     sfx.play("slide")
                 elif unlocked and success_ms is None and HINT_RECT.collidepoint(mouse):
                     hint_for = _board_key(board)                # 提示一步

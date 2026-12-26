@@ -105,6 +105,11 @@ def _alchemy_none():
     return run_alchemy([])                  # 一個材料都沒有
 
 
+def _alchemy_40s():
+    from scenes.alchemy_scene import run_alchemy
+    return run_alchemy(time_left_sec=40, skip_matching=True)   # 直接華容道、剩 40 秒（10 秒後助教出來散步）
+
+
 def _alchemy_chapter():
     from scenes.alchemy_scene import play_alchemy_chapter
     return play_alchemy_chapter()
@@ -141,6 +146,7 @@ LEVELS = [
     ("filmchapter", "找底片｜整章（撿 4 塊＋拼圖→找化學館）", _film_chapter),
     ("alchemy", "化學館｜配對＋華容道（材料全有）", _alchemy_all),
     ("alchemy0", "化學館｜配對＋華容道（沒有材料）", _alchemy_none),
+    ("alchemy40", "化學館｜華容道從剩 40 秒開始（測助教）", _alchemy_40s),
     ("alchemychapter", "化學館｜整章（含大地圖、回去釣魚）", _alchemy_chapter),
     ("selfie", "綜四｜黑板前自拍", _selfie),
     ("rhythm", "大草坪｜奶龍音遊（選難度）", _rhythm),
@@ -152,7 +158,7 @@ TOP = 150
 
 
 def _row_rect(i):
-    col, row = divmod(i, 11)
+    col, row = divmod(i, 12)
     return pygame.Rect(50 + col * (ROW_W + 60), TOP + row * (ROW_H + 12), ROW_W, ROW_H)
 
 
