@@ -3,6 +3,7 @@
   "original_id": "alchemy_ta_mercy",
   "note": "化學館華容道最後 30 秒點到邊緣散步的助教（對話疊在當下的盤面上，播完助教自動把華容道解完）",
   "bg": "bg_game_find_room",
+  "highlight_speaker": true,
   "characters": [
     "short_and_square",
     "TA"

@@ -161,6 +161,20 @@ class Assets:
         return img or self.get(f"char_{char_id}_idle")
 
 
+_dim_cache = {}
+DIM_COLOR = (130, 130, 140)           # highlight_speaker 時沒在講話的角色調暗成這個比例
+
+
+def _dimmed(img):
+    """角色立繪的調暗版本（快取；透明度不變）。"""
+    key = id(img)
+    if key not in _dim_cache:
+        d = img.copy()
+        d.fill(DIM_COLOR, special_flags=pygame.BLEND_RGB_MULT)
+        _dim_cache[key] = (img, d)                 # 一併留住原圖，避免 id 被重複使用
+    return _dim_cache[key][1]
+
+
 def _make_font(size):
     path = _find_font()
     if path:
@@ -411,6 +425,8 @@ def play_dialogue(json_path, screen=None, events=None, variables=None, bg_overri
     variables：{名稱: 值}。文字裡的 {名稱} 會被換掉，例如 "還剩 {remaining} 次機會"。
     JSON 每句還可寫 "sfx": "名稱"（該句開始時播音效）、"bgm": "名稱"（換背景音樂，"none" = 停止）；
     整段 JSON 最上層也可寫 "bgm"，在開頭生效。
+    "highlight_speaker": true（整段或單句）：說話的角色畫在對話框上面、其他角色調暗放到後面，
+    讓「現在誰在講話」一眼看得出來（預設只有矮為方畫在對話框上面）。
     右上角的「跳過」（或按 S）會直接結束這段對話，但剩下台詞的事件仍會觸發。
     bg_surface：直接用這張圖當背景（例如小遊戲當下的畫面），優先於 JSON 與 bg_override。"""
     if not pygame.get_init():
@@ -469,11 +485,19 @@ def play_dialogue(json_path, screen=None, events=None, variables=None, bg_overri
 
         # 決定每個角色的立繪
         back_sprites, front_sprites = [], []
+        highlight = line.get("highlight_speaker", scene.get("highlight_speaker", False))
         if show_chars:
             for cid in char_ids:
                 state = overrides.get(cid) or ("talk" if cid == speaker_id else "idle")
                 img = assets.char(cid, state)
-                if img:
+                if not img:
+                    continue
+                if highlight and speaker_id:
+                    if cid == speaker_id:
+                        front_sprites.append((img, (0, 0)))
+                    else:
+                        back_sprites.append((_dimmed(img), (0, 0)))
+                else:
                     (front_sprites if cid == FRONT_CHAR else back_sprites).append((img, (0, 0)))
         for p in props:
             sprite = _prop_sprite(assets, p)
