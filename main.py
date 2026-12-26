@@ -134,6 +134,7 @@ def play_jump(target):
     play_dialogue("dialogues/ending_tle.json")
     achievements.unlock("ta_no_empathy")
     return "tle"
+  sfx.reset_fisherman_heard()                                     # 從某一章重新開始：漁夫語音重新算
   if target in ("opening", "exam"):
     euler_map.clear_marks()                                       # 舊紙地圖上畫過的記號
   if target == "opening":
@@ -182,11 +183,13 @@ def main():
           break
         if choice == "continue" and (data := savegame.load()):
           print(f"--- 從存檔繼續：{savegame.CHAPTER_NAMES[data['chapter']]} ---")
+          sfx.reset_fisherman_heard(data["fisherman_heard"])
           success = play_game(data["chapter"], data["inventory"], data["exam_fails"], data["film"], data["plan"])
         else:
           print("--- 遊戲開始 ---")
           savegame.clear()
           euler_map.clear_marks()
+          sfx.reset_fisherman_heard()
           success = play_game()
       progress.set_current(None)
       if run_ending(success) == "quit":

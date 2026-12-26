@@ -17,6 +17,7 @@ SFX_DIR = Path(__file__).resolve().parent.parent / "assets" / "sfx"
 BGM_DIR = Path(__file__).resolve().parent.parent / "assets" / "bgm"
 ASSET_ROOT = Path(__file__).resolve().parent.parent / "assets"
 FISHERMAN_SOUNDS = [f"fisherman_sound_{i}" for i in range(1, 5)]
+played_fisherman_sounds = set()   # 這一局真的播出來過的漁夫語音；4 句都聽過 → 成就「高中經典文化教材」
 FISHERMAN_VOLUME = 1.0        # 漁夫語音音量固定為 1.0（最大音量，為 BGM 0.1 的 10 倍大聲）
 FISHERMAN_BGM_DUCK_VOLUME = 0.1   # 播放漁夫語音時，確保 BGM 壓在 <= 0.1（10 倍音量比）
 ACHIEVEMENT_SOUND_NAME = "achievement_unlock"
@@ -253,6 +254,21 @@ def play_fisherman_sound(index=3, source="未指定來源"):
         print(f"[DEBUG][Fisherman Sound][ERROR] 觸發來源: {source} | 音檔: {file_label} | 播放失敗: 無可用混音聲道 (channel is None)")
     else:
         print(f"[DEBUG][Fisherman Sound] 觸發來源: {source} | 固定播放音檔: {file_label} | 語音音量: {vol} (BGM音量: {bgm_vol}, 10x比例)")
+        _mark_fisherman_heard(target_name)
+
+
+def _mark_fisherman_heard(name):
+    """漁夫語音成功播出來時呼叫：記下來，4 句都聽過就解鎖成就 fisherman_classic（只解鎖一次）。"""
+    played_fisherman_sounds.add(name)
+    if set(FISHERMAN_SOUNDS) <= played_fisherman_sounds:
+        import achievements                    # 延後 import：achievements 也 import 本模組
+        achievements.unlock("fisherman_classic")
+
+
+def reset_fisherman_heard(names=()):
+    """新的一局清空聽過的漁夫語音；從存檔繼續時帶入存檔裡的清單。"""
+    played_fisherman_sounds.clear()
+    played_fisherman_sounds.update(n for n in names if n in FISHERMAN_SOUNDS)
 
 
 def play_random_fisherman_sound(source="未指定來源"):
@@ -282,6 +298,7 @@ def play_random_fisherman_sound(source="未指定來源"):
         print(f"[DEBUG][Fisherman Sound][ERROR] 觸發來源: {source} | 音檔: {file_label} | 播放失敗: 無可用混音聲道 (channel is None)")
     else:
         print(f"[DEBUG][Fisherman Sound] 觸發來源: {source} | 隨機播放音檔: {file_label} | 語音音量: {vol} (BGM音量: {bgm_vol}, 10x比例)")
+        _mark_fisherman_heard(chosen_name)
 
 
 def _load_achievement_sound():

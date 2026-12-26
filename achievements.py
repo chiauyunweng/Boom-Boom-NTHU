@@ -5,7 +5,7 @@
 
 用法：
     import achievements
-    achievements.unlock("alchemy_fire")  # 解鎖指定成就（已解鎖過不會重複觸發）
+    achievements.unlock("exam_trash")    # 解鎖指定成就（已解鎖過不會重複觸發）
     achievements.get_all()             # 取得所有成就清單（含 unlocked 狀態）
 """
 from collections import deque
@@ -25,12 +25,6 @@ SCREEN_W, SCREEN_H = 1920, 1080
 # 統一成就定義表（日後新增成就直接在此擴充）
 #   成就列表只顯示名稱與說明，不顯示觸發條件（觸發條件寫在下面註解）
 ACHIEVEMENT_DEFS = [
-    {
-        # 化學館第一次把物品放到錯的剪影、警報響起時解鎖（alchemy_scene.run_alchemy）
-        "id": "alchemy_fire",
-        "title": "又炎上了？",
-        "description": "化學館火災警鈴大作",
-    },
     {
         # 抵達 TLE 結局時解鎖（main.py）
         "id": "ta_no_empathy",
@@ -78,6 +72,12 @@ ACHIEVEMENT_DEFS = [
         "id": "ta_mercy",
         "title": "你太菜了",
         "description": "在華容道最後 30 秒抓到邊緣散步的助教，被嘲諷完還幫你解完了！",
+    },
+    {
+        # 這一局把 4 句漁夫語音（sfx.FISHERMAN_SOUNDS）都聽過時解鎖（sfx 播放漁夫語音時檢查）
+        "id": "fisherman_classic",
+        "title": "高中經典文化教材",
+        "description": "把漁夫的每一句經典語音都聽過一遍！",
     },
     {
         # 舊紙地圖（一筆畫）按下「什麼是 Euler path？」時解鎖（euler_map.run_euler_map）

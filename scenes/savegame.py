@@ -75,14 +75,16 @@ def load():
             "inventory": [str(x) for x in inventory if isinstance(x, str)],
             "exam_fails": fails if isinstance(fails, int) and fails >= 0 else 0,
             "film": data.get("film") if isinstance(data.get("film"), dict) else None,
-            "plan": data.get("plan") if isinstance(data.get("plan"), dict) else None}
+            "plan": data.get("plan") if isinstance(data.get("plan"), dict) else None,
+            "fisherman_heard": [str(x) for x in data.get("fisherman_heard") or [] if isinstance(x, str)]}
 
 
 def save(chapter, inventory=None, exam_fails=0, film=None):
     """進入 chapter 前呼叫：存檔，並把它之前的章節記成「已過完」。film：底片碎片狀態（film_puzzle.dump()）。"""
-    from scenes import alchemy_scene                 # 這一輪的華容道計畫一起存
+    from scenes import alchemy_scene, sfx            # 這一輪的華容道計畫、聽過的漁夫語音一起存
     _write(SAVE_PATH, {"chapter": chapter, "inventory": list(inventory or []), "exam_fails": exam_fails,
-                       "film": film, "plan": alchemy_scene.get_plan()})
+                       "film": film, "plan": alchemy_scene.get_plan(),
+                       "fisherman_heard": sorted(sfx.played_fisherman_sounds)})
     idx = CHAPTERS.index(chapter)
     mark_completed(*CHAPTERS[:idx])
 
