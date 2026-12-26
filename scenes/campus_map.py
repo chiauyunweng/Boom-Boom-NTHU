@@ -612,7 +612,6 @@ class CampusMap:
     def draw(self, canvas):
         cx, cy = self._cam_px()
         canvas.blit(self.m["ground"], (0, 0), pygame.Rect(cx, cy, SCREEN_W, SCREEN_H))
-        self._draw_pieces(canvas)                       # 地上的碎片在角色、建築下面
         actors = self._actors()
         ai = 0
         screen_rect = canvas.get_rect()
@@ -625,6 +624,7 @@ class CampusMap:
                 canvas.blit(self.m["images"][o["image"]], pos)
         for _, draw in actors[ai:]:
             draw(canvas)
+        self._draw_pieces(canvas)                       # 碎片畫在建築上面，才不會被擋住看不到
         self._draw_hud(canvas)
 
     def _draw_pieces(self, canvas):
