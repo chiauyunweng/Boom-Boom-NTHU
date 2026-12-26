@@ -404,14 +404,15 @@ def _skip_rest(lines, events):
                 pygame.event.clear()
 
 
-def play_dialogue(json_path, screen=None, events=None, variables=None, bg_override=None):
+def play_dialogue(json_path, screen=None, events=None, variables=None, bg_override=None, bg_surface=None):
     """播放一段對話 JSON。
     events：{事件名: 函式}。JSON 某句寫 "event": "名稱"（或 ["a", "b"]），
             玩家讀完該句、按下 SPACE 後會先呼叫該函式（例如彈出紙條），再接下一句。
     variables：{名稱: 值}。文字裡的 {名稱} 會被換掉，例如 "還剩 {remaining} 次機會"。
     JSON 每句還可寫 "sfx": "名稱"（該句開始時播音效）、"bgm": "名稱"（換背景音樂，"none" = 停止）；
     整段 JSON 最上層也可寫 "bgm"，在開頭生效。
-    右上角的「跳過」（或按 S）會直接結束這段對話，但剩下台詞的事件仍會觸發。"""
+    右上角的「跳過」（或按 S）會直接結束這段對話，但剩下台詞的事件仍會觸發。
+    bg_surface：直接用這張圖當背景（例如小遊戲當下的畫面），優先於 JSON 與 bg_override。"""
     if not pygame.get_init():
         pygame.init()
     screen = screen or pygame.display.get_surface()
@@ -458,6 +459,8 @@ def play_dialogue(json_path, screen=None, events=None, variables=None, bg_overri
             sfx.play(sfx_name)
         bg_name = bg_override or line.get("bg", scene.get("bg"))
         bg = assets.get(bg_name) if bg_name else None
+        if bg_surface is not None:
+            bg = bg_surface
         show_chars = line.get("show_characters", scene.get("show_characters", True))
         char_ids = line.get("characters", scene.get("characters", DEFAULT_CHARS))
         props = line.get("props", scene.get("props", []))   # 例如 char_TA_silhouette

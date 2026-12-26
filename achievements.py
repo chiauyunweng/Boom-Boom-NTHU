@@ -74,10 +74,10 @@ ACHIEVEMENT_DEFS = [
         "description": "在奶龍音遊 Hard 難度中獲得 100% 命中率",
     },
     {
-        # 化學館華容道最後 30 秒，點到躲在畫面角落的小助教時解鎖（alchemy_scene.run_alchemy）
+        # 化學館華容道最後 30 秒，點到沿著畫面邊緣散步的小助教時解鎖（alchemy_scene.run_alchemy）
         "id": "ta_mercy",
-        "title": "助教的仁慈",
-        "description": "在華容道最後 30 秒抓到躲在角落的助教，直接放水過關！",
+        "title": "你太菜了",
+        "description": "在華容道最後 30 秒抓到邊緣散步的助教，被嘲諷完還幫你解完了！",
     },
     {
         # 舊紙地圖（一筆畫）按下「什麼是 Euler path？」時解鎖（euler_map.run_euler_map）

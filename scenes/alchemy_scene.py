@@ -116,18 +116,25 @@ RESET_RECT.midright = FISH_RECT.midright
 RESET_LABEL = ("Reset", "盤面重來")
 HINT_RECT = RESET_RECT.move(0, RESET_RECT.h + 30)  # Reset 下面「提示」（第二階段才出現）
 HINT_LABEL = ("提示", "下一步怎麼推")
-# 彩蛋：華容道最後 TA_PEEK_SEC 秒，小助教從畫面邊緣探頭（每次進關／Reset 隨機挑一個角落）；
-# 點到他就直接過關並解鎖成就「助教的仁慈」。位置都避開棋盤、Reset／提示、說明書、物品欄、倒數與大地圖鈕
+# 彩蛋：華容道最後 TA_PEEK_SEC 秒，小助教沿著畫面左右邊緣（或左下角）慢慢走一小段、停一下、淡出，
+# 再換一條路線出現，直到被點到或時間到。路線都避開棋盤、Reset／提示、說明書、物品欄、倒數與大地圖鈕。
+# 點到他：倒數暫停 → 成就「你太菜了」→ 對話（alchemy_ta_mercy.json）→ 照 BFS 最短解自動把盤面推完 → 過關
 TA_PEEK_SEC = 30
-TA_SIZE = 84
-TA_PEEK_MS = 450              # 探頭滑入＋淡入的時間
-TA_SPOTS = [                  # (左上角座標, 從哪一側探出來)
-    ((30, 270), "left"),                                  # 左上（音量鈕下方、物品欄左邊）
-    ((30, SCREEN_H - 30 - TA_SIZE), "left"),              # 左下角
-    ((SCREEN_W - 30 - TA_SIZE, 330), "right"),            # 右上（倒數下方）
-    ((SCREEN_W - 30 - TA_SIZE, 800), "right"),            # 右下（大地圖鈕上方）
+TA_SIZE = 80
+TA_FADE_MS = 350              # 出現／消失的淡入淡出
+TA_SPEED = 110                # 走路速度（px/秒）
+TA_PAUSE_MS = 700             # 走到終點後停一下
+_TA_L, _TA_R = 30, SCREEN_W - 30 - TA_SIZE
+TA_ROUTES = [                 # (起點, 終點) 左上角座標；每次隨機挑一條、隨機決定順向或反向
+    ((_TA_L, 250), (_TA_L, 560)),                 # 左側上段
+    ((_TA_L, 900), (_TA_L, 600)),                 # 左側下段
+    ((_TA_R, 300), (_TA_R, 580)),                 # 右側上段（倒數下方）
+    ((_TA_R, 840), (_TA_R, 600)),                 # 右側下段（大地圖鈕上方）
+    ((40, SCREEN_H - 20 - TA_SIZE), (260, SCREEN_H - 20 - TA_SIZE)),   # 左下角沿底邊
 ]
-TA_MERCY_TEXT = "助教偷偷放水了！"
+AUTO_STEP_MS = 200            # 助教自動解：每推一格的間隔
+AUTO_START_MS = 400           # 對話結束後先停一下再開始推
+TA_MERCY_TEXT = "助教幫你解完了！"
 MAP_RECT = map_button_rect("bottomright")   # 右下角紅色圖釘按鈕「大地圖」（右上角是倒數）
 
 TEXT_COLOR = (255, 255, 255)
@@ -196,15 +203,60 @@ def _panel(target, rect, fill, border, width=4, radius=18):
     pygame.draw.rect(target, border, rect, width, border_radius=radius)
 
 
-def _ta_rect(spot, shown_ms):
-    """小助教目前的點擊範圍：探頭期間從畫面邊緣滑進來，之後停在角落輕輕晃。"""
-    (x, y), side = spot
-    k = min(1.0, shown_ms / TA_PEEK_MS)
-    k = 1 - (1 - k) ** 3                                   # ease-out
-    hidden = x + TA_SIZE if side == "left" else SCREEN_W - x   # 完全藏到畫面外要移多少
-    dx = round((1 - k) * hidden) * (-1 if side == "left" else 1)
-    dy = round(4 * math.sin(shown_ms / 260)) if k >= 1 else 0
-    return pygame.Rect(x + dx, y + dy, TA_SIZE, TA_SIZE)
+class _WalkingTA:
+    """沿畫面邊緣散步的小助教：淡入 → 走一小段 → 停一下 → 淡出 → 換一條路線再來。"""
+
+    def __init__(self, rng=random):
+        self.rng = rng
+        self.route = None
+        self._next()
+
+    def _next(self):
+        choices = [r for r in TA_ROUTES if r is not self.route] or TA_ROUTES
+        self.route = self.rng.choice(choices)
+        self.a, self.b = self.route if self.rng.random() < 0.5 else self.route[::-1]
+        self.walk_ms = math.dist(self.a, self.b) / TA_SPEED * 1000
+        self.total_ms = TA_FADE_MS + self.walk_ms + TA_PAUSE_MS + TA_FADE_MS
+        self.t = 0.0
+
+    def update(self, dt):
+        self.t += dt
+        if self.t >= self.total_ms:
+            self._next()
+
+    def alpha(self):
+        return max(0.0, min(1.0, self.t / TA_FADE_MS, (self.total_ms - self.t) / TA_FADE_MS))
+
+    def walking(self):
+        return TA_FADE_MS <= self.t < TA_FADE_MS + self.walk_ms
+
+    def rect(self):
+        k = max(0.0, min(1.0, (self.t - TA_FADE_MS) / self.walk_ms))
+        x = self.a[0] + (self.b[0] - self.a[0]) * k
+        y = self.a[1] + (self.b[1] - self.a[1]) * k
+        if self.walking():                                   # 一蹦一蹦的走路感
+            y -= abs(math.sin(self.t / 150)) * 8
+        return pygame.Rect(round(x), round(y), TA_SIZE, TA_SIZE)
+
+    def clickable(self):
+        return self.alpha() > 0.3
+
+    def draw(self, target, font, hover):
+        r = self.rect()
+        img = _peek_ta_image()
+        if self.walking():                                   # 走路時左右搖擺
+            img = pygame.transform.rotate(img, math.sin(self.t / 150) * 7)
+        img.set_alpha(round(255 * self.alpha()))
+        if hover:                                            # 滑過去：淡淡的光圈＋「？」
+            glow = pygame.Surface((TA_SIZE + 24, TA_SIZE + 24), pygame.SRCALPHA)
+            pygame.draw.circle(glow, (255, 230, 120, 110), (glow.get_width() // 2,) * 2, glow.get_width() // 2)
+            target.blit(glow, glow.get_rect(center=r.center))
+        target.blit(img, img.get_rect(center=r.center))
+        if hover:
+            q = font.render("？", FONT_ANTIALIAS, ACCENT)
+            qr = (q.get_rect(midleft=(r.right + 6, r.top + 10)) if r.centerx < SCREEN_W // 2
+                  else q.get_rect(midright=(r.left - 6, r.top + 10)))
+            target.blit(q, qr)
 
 
 _peek_cache = {}
@@ -224,26 +276,9 @@ def _peek_ta_image():
         mask = pygame.Surface((TA_SIZE, TA_SIZE), pygame.SRCALPHA)  # 裁成圓形
         pygame.draw.circle(mask, (255, 255, 255, 255), (TA_SIZE // 2, TA_SIZE // 2), TA_SIZE // 2)
         surf.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+        pygame.draw.circle(surf, (200, 190, 160), (TA_SIZE // 2, TA_SIZE // 2), TA_SIZE // 2, 3)
         _peek_cache["img"] = surf
     return _peek_cache["img"]
-
-
-def _draw_peek_ta(target, font, spot, shown_ms, hover):
-    r = _ta_rect(spot, shown_ms)
-    img = _peek_ta_image()
-    img.set_alpha(round(255 * min(1.0, shown_ms / TA_PEEK_MS)))
-    if hover:                                            # 滑過去：淡淡的光圈＋「？」
-        glow = pygame.Surface((TA_SIZE + 24, TA_SIZE + 24), pygame.SRCALPHA)
-        pygame.draw.circle(glow, (255, 230, 120, 110), (glow.get_width() // 2,) * 2, glow.get_width() // 2)
-        target.blit(glow, glow.get_rect(center=r.center))
-    target.blit(img, r)
-    pygame.draw.circle(target, ACCENT if hover else (200, 190, 160), r.center, TA_SIZE // 2, 3)
-    if hover:
-        q = font.render("？", FONT_ANTIALIAS, ACCENT)
-        side = spot[1]
-        qr = q.get_rect(midleft=(r.right + 6, r.top + 10)) if side == "left" else \
-            q.get_rect(midright=(r.left - 6, r.top + 10))
-        target.blit(q, qr)
 
 
 def _draw_timer(target, big_font, small_font, remaining_ms):
@@ -614,9 +649,9 @@ def run_alchemy(items=None):
     manual_open = False         # 閱讀說明書時倒數照常進行
     wrong_bag_count = 0         # 「漁父的包包」放錯幾次
     last_tick = None            # 最後 10 秒每秒響一次
-    ta_spot = random.choice(TA_SPOTS)   # 這次小助教躲哪個角落
-    ta_shown_ms = None          # 小助教出現多久了（None = 還沒出現）
-    ta_mercy = False            # 點到小助教過關
+    ta = None                   # 最後 30 秒沿邊緣散步的小助教（None = 還沒出現）
+    mercy = None                # 點到小助教之後：None → "dialogue"（播對話）→ "auto"（照最短解自動推）
+    auto_ms = 0
 
     music.play("tension")
     pygame.key.stop_text_input()
@@ -626,7 +661,9 @@ def run_alchemy(items=None):
     while True:
         dt = clock.tick(60)
         toast_ms = max(0, toast_ms - dt)
-        if success_ms is None:
+        if success_ms is None and mercy is not None:
+            pass                                    # 點到小助教之後倒數暫停
+        elif success_ms is None:
             remaining_ms -= dt
             if remaining_ms <= 0:
                 sfx.stop_fisherman_sound()
@@ -636,10 +673,10 @@ def run_alchemy(items=None):
             if secs_left <= 10 and secs_left != last_tick:
                 last_tick = secs_left
                 sfx.play("tick")
-            if unlocked and ta_shown_ms is None and remaining_ms <= TA_PEEK_SEC * 1000:
-                ta_shown_ms = 0
-            elif ta_shown_ms is not None:
-                ta_shown_ms += dt
+            if unlocked and ta is None and remaining_ms <= TA_PEEK_SEC * 1000:
+                ta = _WalkingTA()
+            elif ta is not None:
+                ta.update(dt)
         else:
             success_ms -= dt
             if success_ms <= 0:
@@ -664,8 +701,8 @@ def run_alchemy(items=None):
                             board, sliding, (mouse[0] - grab[0], mouse[1] - grab[1]))
                         if steps:
                             sfx.play("slide")
-            elif success_ms is not None:
-                continue
+            elif success_ms is not None or mercy is not None:
+                continue                            # 過關停留中／助教接手中：不能再操作
             elif manual_open:
                 if _is_close_event(event):
                     manual_open = False
@@ -675,15 +712,14 @@ def run_alchemy(items=None):
                 if vpos is None:
                     continue
                 mouse = vpos
-                if ta_shown_ms is not None and _ta_rect(ta_spot, ta_shown_ms).collidepoint(mouse):
-                    # 彩蛋：點到小助教 → 直接過關（倒數停止，照成功流程銜接過關劇情）
-                    ta_mercy, ta_shown_ms = True, None
-                    success_ms = SUCCESS_MS
+                if ta is not None and ta.clickable() and ta.rect().collidepoint(mouse):
+                    # 彩蛋：點到小助教 → 倒數暫停、解鎖成就，這一幀畫完後播對話，接著自動解
+                    mercy, ta = "dialogue", None
                     sliding = hint_for = None
                     sfx.stop_fisherman_sound()
-                    sfx.play("success")
+                    sfx.play("pickup")
                     achievements.unlock("ta_mercy")
-                    print("[alchemy_scene] 點到小助教，直接過關")
+                    print("[alchemy_scene] 點到小助教：成就「你太菜了」，助教接手")
                 elif MANUAL_ICON_RECT.collidepoint(mouse):
                     manual_open = True
                     sfx.play("paper")
@@ -701,9 +737,6 @@ def run_alchemy(items=None):
                     for b, t in zip(board.blocks, tiles):
                         t.pos = [float(v) for v in _cell_pos(b)]
                     sliding = hint_for = None
-                    ta_spot = random.choice(TA_SPOTS)    # 重置時小助教也換個角落躲
-                    if ta_shown_ms is not None:
-                        ta_shown_ms = 0
                     sfx.play("slide")
                 elif unlocked and success_ms is None and HINT_RECT.collidepoint(mouse):
                     hint_for = _board_key(board)                # 提示一步
@@ -760,12 +793,26 @@ def run_alchemy(items=None):
                 sfx.stop_fisherman_sound()
                 sfx.play("success")
 
+        # ---------------- 助教自動解：照 BFS 最短解一格一格推 ----------------
+        if mercy == "auto" and success_ms is None:
+            auto_ms -= dt
+            if auto_ms <= 0:
+                mv = solver.next_move(board)
+                if mv is not None and board.move(*mv):
+                    sfx.play("slide")
+                    auto_ms = AUTO_STEP_MS
+                else:
+                    print("[alchemy_scene] 自動解找不到下一步，直接過關")
+                if mv is None or board.escaped:
+                    success_ms = SUCCESS_MS
+                    sfx.play("success")
+
         # ---------------- 提示（背景求解＋閒置計時） ----------------
         if not solver.done:
             solver.step(SOLVER_BUDGET_MS)
         key = _board_key(board)
-        show_hint = (unlocked and success_ms is None and sliding is None and not manual_open
-                     and hint_for == key)
+        show_hint = (unlocked and success_ms is None and mercy is None and sliding is None
+                     and not manual_open and hint_for == key)
         if show_hint and hint_key != key:
             next_move = solver.next_move(board)               # 求解器還沒算完時是 None，算完下一幀就有
             hint_key = key if next_move is not None else None
@@ -827,30 +874,31 @@ def run_alchemy(items=None):
 
         _draw_manual_icon(target, font,
                           not dragging and not manual_open and MANUAL_ICON_RECT.collidepoint(mouse))
-        if unlocked and success_ms is None:
+        if unlocked and success_ms is None and mercy is None:
             _draw_reset_button(target, font, sliding is None and not manual_open and RESET_RECT.collidepoint(mouse))
             _draw_reset_button(target, font, sliding is None and not manual_open and HINT_RECT.collidepoint(mouse),
                                HINT_RECT, HINT_LABEL, active=show_hint)
         if missing and not unlocked:
             _draw_fish_button(target, font, not dragging and not manual_open and FISH_RECT.collidepoint(mouse))
-        if success_ms is None:
+        if success_ms is None and mercy is None:
             _draw_map_button(target, font, not dragging and sliding is None and not manual_open
                              and MAP_RECT.collidepoint(mouse))
         _draw_timer(target, big_font, font, remaining_ms)
-        if ta_shown_ms is not None and success_ms is None:
-            _draw_peek_ta(target, font, ta_spot, ta_shown_ms,
-                          not dragging and sliding is None and not manual_open
-                          and _ta_rect(ta_spot, ta_shown_ms).collidepoint(mouse))
+        if ta is not None and success_ms is None and mercy is None:
+            ta.draw(target, font, ta.clickable() and not dragging and sliding is None and not manual_open
+                    and ta.rect().collidepoint(mouse))
 
         # 下方提示
         if success_ms is not None:
-            ok = big_font.render(TA_MERCY_TEXT if ta_mercy else "成功！", FONT_ANTIALIAS, ACCENT)
+            ok = big_font.render(TA_MERCY_TEXT if mercy else "成功！", FONT_ANTIALIAS, ACCENT)
             okr = ok.get_rect(midright=(BOARD_RECT.left - 100, BOARD_RECT.centery))
             _panel(target, okr.inflate(40, 16), (0, 0, 0, 190), ACCENT, 3, 10)
             target.blit(ok, okr)
         else:
             if toast_ms:
                 text, color = (UNLOCK_TOAST, ACCENT) if unlocked else (MISSING_TOAST, WARN_COLOR)
+            elif mercy is not None:
+                text, color = "助教示範中……", HINT_COLOR_ARROW
             elif unlocked and show_hint and next_move is not None and hint_key == key:
                 text, color = f"提示：照箭頭推一格（最少還要 {solver.steps_left(board)} 步）", HINT_COLOR_ARROW
             elif unlocked and show_hint:
@@ -885,6 +933,15 @@ def run_alchemy(items=None):
 
         _present(screen, canvas)
         pygame.display.flip()
+
+        if mercy == "dialogue":
+            # 對話直接疊在現在的盤面上（不切場）；播完照 BFS 最短解自動推，對話的時間不算進倒數
+            play_dialogue("alchemy_ta_mercy", bg_surface=canvas.copy())
+            solver.solve_now()
+            mercy, auto_ms = "auto", AUTO_START_MS
+            pygame.key.stop_text_input()
+            pygame.event.clear()
+            clock.tick()
 
 
 # 拼好底片後找化學館：第一次走進化學館之前不出箭頭，任務欄固定是 CHEM_OBJECTIVE；
