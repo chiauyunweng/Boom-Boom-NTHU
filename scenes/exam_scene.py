@@ -40,11 +40,13 @@ SEAT_PENALTY_SEC = 5          # 點錯座位扣的秒數（0 = 不扣）
 TLE_ENDING_FAILS = 3          # 這一輪上機考累計失敗（超時）幾次就強制進 TLE 結局
 # 紙條上的 OJ 帳密：每次拿到紙條（進關、重來）都重新隨機產生，見 new_oj_credentials()
 # 帳號 = OJ_USER_PREFIX + 3 位數字；密碼 = OJ_PW_LEN 碼英數混合（至少 1 個英文、1 個數字），
-# 只用 OJ_PW_CHARS 裡的字：每個字畫成 7 段顯示時都長得不一樣，也排除 0/O、1/l/I、5/S、6/b、8/B 這類容易看錯的
+# 只用 OJ_PW_CHARS 裡的字：畫成 7 段顯示（數位管）時一眼就認得、不會跟別的字搞混的才留下。
+# 拿掉的：0/O/D、1/I/l、2/Z、5/S、6/G/b、8/B、9/g/q（彼此長得一樣或很像）；
+#        F（筆畫太少，容易看成 E 或 P 少一筆）、d、r、n、t、y 等小寫（筆畫少或不像，大小寫也容易打錯）
 OJ_USER_PREFIX = "s115062"
 OJ_PW_LEN = (6, 8)
-OJ_PW_DIGITS = "234579"
-OJ_PW_LETTERS = "AbCdEFHJLPUnrt"
+OJ_PW_DIGITS = "347"
+OJ_PW_LETTERS = "ACEHJLPU"
 OJ_PW_CHARS = OJ_PW_DIGITS + OJ_PW_LETTERS
 
 BG_FIND_ROOM = "bg_game_find_room.png"
@@ -615,9 +617,8 @@ _SEGMENTS = {
 _DIGIT_SEGS = {
     "0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc",
     "5": "afgcd", "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg",
-    # 密碼用得到的英文字（7 段顯示的寫法；大小寫照顯示出來的樣子）
-    "A": "abcefg", "b": "cdefg", "C": "adef", "d": "bcdeg", "E": "adefg", "F": "aefg",
-    "H": "bcefg", "J": "bcde", "L": "def", "P": "abefg", "U": "bcdef", "n": "ceg", "r": "eg", "t": "defg",
+    # 密碼用得到的英文字（7 段顯示的寫法，都是大寫）
+    "A": "abcefg", "C": "adef", "E": "adefg", "H": "bcefg", "J": "bcde", "L": "def", "P": "abefg", "U": "bcdef",
 }
 _creds = {}
 
@@ -677,23 +678,6 @@ def _stroke_rect(seg, ox, oy, fold_x, mirror, cw=CW):
 
 
 _note_cache = {}
-NOTE_PW_SIZE = 96             # 對折後密碼的字級（點陣字用 16 的倍數最清楚）
-
-
-def _draw_pw_text(target, pw, area):
-    """在 area 裡由左而右畫密碼：等寬格子、粗體（往右多描 3px）、橘色；太長就縮小字級。"""
-    size = NOTE_PW_SIZE
-    while size > 32:
-        font = _make_font(size)
-        cell = max(font.size(c)[0] for c in pw) + size // 8
-        if cell * len(pw) <= area.w:
-            break
-        size -= 16
-    for k, c in enumerate(pw):
-        g = font.render(c, FONT_ANTIALIAS, ORANGE)
-        r = g.get_rect(center=(area.x + k * cell + cell // 2, area.centery))
-        target.blit(g, r)
-        target.blit(g, r.move(3, 0))
 
 
 def _build_note():
@@ -753,14 +737,13 @@ def _build_note():
         s.blit(t, t.get_rect(midleft=(pw_label.get_rect().w + 90, oy + CH // 2)))
     pygame.draw.rect(s, (150, 120, 80), local, 5, border_radius=10)
 
-    # 對折後：兩半筆畫疊成完整的字。直接重畫一張正向的紙（文字不鏡像），
-    # 密碼改用放大的等寬點陣字、粗體、統一顏色，每個字放在固定寬的格子裡，一眼就看得清楚
-    folded = paper.subsurface((0, 0, fold_x, local.h)).copy()
-    folded.blit(f48.render("NTHU OJ", FONT_ANTIALIAS, (90, 70, 50)), (56, 40))
-    folded.blit(f64.render(f"帳號 {user}", FONT_ANTIALIAS, ink), (56, 120))
-    label_r = pw_label.get_rect(midleft=(56, oy + CH // 2))
-    folded.blit(pw_label, label_r)
-    _draw_pw_text(folded, pw, pygame.Rect(label_r.right + 36, oy, fold_x - 40 - label_r.right - 36, CH))
+    # 對折後：左半張翻到摺痕右邊（字變鏡像、鏡像的筆畫變正），右半張的筆畫從紙背透出來
+    # （_stroke_rect 的鏡像是整個矩形翻過去，所以翻回來後兩半剛好疊在一起，不會錯位）
+    flap = pygame.transform.flip(s.subsurface((0, 0, fold_x, local.h)), True, False)
+    folded = flap.copy()
+    under = right.subsurface((fold_x, 0, local.w - fold_x, local.h)).copy()
+    under.set_alpha(200)
+    folded.blit(under, (0, 0))
     pygame.draw.rect(folded, (150, 120, 80), folded.get_rect(), 5, border_radius=10)
 
     _note_cache.update(full=s, fold_x=fold_x, folded=folded,
