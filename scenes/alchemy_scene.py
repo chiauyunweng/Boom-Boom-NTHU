@@ -445,7 +445,7 @@ def new_plan():
     global _plan
     level_index, level = pick_level()
     board = Board(level["rows"])
-    _plan = {"level": level_index, "items": _block_items(board)}
+    _plan = {"level": level_index, "items": _block_items(board), "filled": []}
     return _plan
 
 
@@ -457,13 +457,16 @@ def set_plan(plan):
         items = [str(x) for x in plan["items"]]
         if len(items) != len(Board(level["rows"]).blocks) or any(x not in ITEM_IMAGES for x in items):
             raise ValueError
-        _plan = {"level": int(plan["level"]), "items": items}
+        filled = sorted({int(i) for i in plan.get("filled", []) if 0 <= int(i) < len(items)})
+        _plan = {"level": int(plan["level"]), "items": items, "filled": filled}
     except (TypeError, KeyError, IndexError, ValueError):
         new_plan()
     return _plan
 
 
 def get_plan():
+    """這一輪的計畫 {"level", "items", "filled"}。filled：第一階段已經放上剪影的方塊編號，
+    中途離開（回去釣魚、去大地圖、時間到重來）都保留，只有新的一輪（new_plan）才清掉。"""
     return _plan or new_plan()
 
 
@@ -641,11 +644,20 @@ def run_alchemy(items=None, time_left_sec=None, skip_matching=False):
         empty = sum(t.item == name and not t.filled for t in tiles)
         return max(0, min(have[name] - filled, empty) - (dragging == name))
 
-    remaining_ms = (TIME_LIMIT_SEC if time_left_sec is None else time_left_sec) * 1000
-    unlocked = skip_matching    # False：第一階段（配對）；True：第二階段（華容道）
+    # 上次已經放上剪影的物品留在原位（物品欄扣掉，不會重複出現）；萬一持有數量不夠就只還原夠的部分
+    placed = Counter()
+    for i in plan.setdefault("filled", []):
+        item = tiles[i].item
+        if placed[item] < have[item]:
+            tiles[i].filled = True
+            placed[item] += 1
     if skip_matching:
         for t in tiles:
             t.filled = True
+    plan["filled"] = [i for i, t in enumerate(tiles) if t.filled]
+
+    remaining_ms = (TIME_LIMIT_SEC if time_left_sec is None else time_left_sec) * 1000
+    unlocked = all(t.filled for t in tiles)   # False：第一階段（配對）；True：第二階段（華容道）
     dragging = None             # 第一階段：正在拖曳的物品名稱
     drag_offset = (0, 0)
     returning = None            # 放錯後彈回物品欄的動畫：[物品名稱, x, y]
@@ -771,6 +783,7 @@ def run_alchemy(items=None, time_left_sec=None, skip_matching=False):
                     i = _block_at(board, mouse)
                     if i is not None and tiles[i].item == dragging and not tiles[i].filled:
                         tiles[i].filled = True
+                        plan["filled"] = sorted(plan["filled"] + [i])     # 記在這一輪的計畫裡（離開再回來還在）
                         if dragging == "漁父的包包":           # 包包放對：隨機一句漁夫語音（1～4）
                             sfx.play_random_fisherman_sound(f"化學館放入「{dragging}」")
                         if all(t.filled for t in tiles):
@@ -1009,6 +1022,8 @@ def play_alchemy_chapter(items=None, on_items_changed=None, start="湖畔碼頭"
     play_dialogue("alchemy_enter")
     play_dialogue("alchemy_device", events={"show_manual": show_manual})
     while (result := run_alchemy(items)) in ("fish", "map"):
+        if on_items_changed:                       # 存檔：已經放上剪影的物品（get_plan()["filled"]）一起存
+            on_items_changed(items)
         if result == "fish":
             campus("化學館", "湖畔碼頭", "回成功湖補釣材料")
         else:
