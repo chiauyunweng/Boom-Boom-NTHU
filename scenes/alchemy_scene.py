@@ -116,6 +116,18 @@ RESET_RECT.midright = FISH_RECT.midright
 RESET_LABEL = ("Reset", "盤面重來")
 HINT_RECT = RESET_RECT.move(0, RESET_RECT.h + 30)  # Reset 下面「提示」（第二階段才出現）
 HINT_LABEL = ("提示", "下一步怎麼推")
+# 彩蛋：華容道最後 TA_PEEK_SEC 秒，小助教從畫面邊緣探頭（每次進關／Reset 隨機挑一個角落）；
+# 點到他就直接過關並解鎖成就「助教的仁慈」。位置都避開棋盤、Reset／提示、說明書、物品欄、倒數與大地圖鈕
+TA_PEEK_SEC = 30
+TA_SIZE = 84
+TA_PEEK_MS = 450              # 探頭滑入＋淡入的時間
+TA_SPOTS = [                  # (左上角座標, 從哪一側探出來)
+    ((30, 270), "left"),                                  # 左上（音量鈕下方、物品欄左邊）
+    ((30, SCREEN_H - 30 - TA_SIZE), "left"),              # 左下角
+    ((SCREEN_W - 30 - TA_SIZE, 330), "right"),            # 右上（倒數下方）
+    ((SCREEN_W - 30 - TA_SIZE, 800), "right"),            # 右下（大地圖鈕上方）
+]
+TA_MERCY_TEXT = "助教偷偷放水了！"
 MAP_RECT = map_button_rect("bottomright")   # 右下角紅色圖釘按鈕「大地圖」（右上角是倒數）
 
 TEXT_COLOR = (255, 255, 255)
@@ -182,6 +194,56 @@ def _panel(target, rect, fill, border, width=4, radius=18):
     pygame.draw.rect(surf, fill, surf.get_rect(), border_radius=radius)
     target.blit(surf, rect.topleft)
     pygame.draw.rect(target, border, rect, width, border_radius=radius)
+
+
+def _ta_rect(spot, shown_ms):
+    """小助教目前的點擊範圍：探頭期間從畫面邊緣滑進來，之後停在角落輕輕晃。"""
+    (x, y), side = spot
+    k = min(1.0, shown_ms / TA_PEEK_MS)
+    k = 1 - (1 - k) ** 3                                   # ease-out
+    hidden = x + TA_SIZE if side == "left" else SCREEN_W - x   # 完全藏到畫面外要移多少
+    dx = round((1 - k) * hidden) * (-1 if side == "left" else 1)
+    dy = round(4 * math.sin(shown_ms / 260)) if k >= 1 else 0
+    return pygame.Rect(x + dx, y + dy, TA_SIZE, TA_SIZE)
+
+
+_peek_cache = {}
+
+
+def _peek_ta_image():
+    """小助教頭像（圓形底）；沿用上機考的助教立繪。找不到素材時畫一個圓臉。"""
+    if "img" not in _peek_cache:
+        from scenes.exam_scene import _ta_portrait      # 延後 import：exam_scene 也 import 本模組
+        surf = pygame.Surface((TA_SIZE, TA_SIZE), pygame.SRCALPHA)
+        pygame.draw.circle(surf, (255, 244, 214), (TA_SIZE // 2, TA_SIZE // 2), TA_SIZE // 2)
+        img = _ta_portrait((TA_SIZE - 8, TA_SIZE - 6))
+        if img is not None:
+            surf.blit(img, img.get_rect(midbottom=(TA_SIZE // 2, TA_SIZE - 2)))
+        else:
+            pygame.draw.circle(surf, (240, 200, 160), (TA_SIZE // 2, TA_SIZE // 2), TA_SIZE // 2 - 10)
+        mask = pygame.Surface((TA_SIZE, TA_SIZE), pygame.SRCALPHA)  # 裁成圓形
+        pygame.draw.circle(mask, (255, 255, 255, 255), (TA_SIZE // 2, TA_SIZE // 2), TA_SIZE // 2)
+        surf.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+        _peek_cache["img"] = surf
+    return _peek_cache["img"]
+
+
+def _draw_peek_ta(target, font, spot, shown_ms, hover):
+    r = _ta_rect(spot, shown_ms)
+    img = _peek_ta_image()
+    img.set_alpha(round(255 * min(1.0, shown_ms / TA_PEEK_MS)))
+    if hover:                                            # 滑過去：淡淡的光圈＋「？」
+        glow = pygame.Surface((TA_SIZE + 24, TA_SIZE + 24), pygame.SRCALPHA)
+        pygame.draw.circle(glow, (255, 230, 120, 110), (glow.get_width() // 2,) * 2, glow.get_width() // 2)
+        target.blit(glow, glow.get_rect(center=r.center))
+    target.blit(img, r)
+    pygame.draw.circle(target, ACCENT if hover else (200, 190, 160), r.center, TA_SIZE // 2, 3)
+    if hover:
+        q = font.render("？", FONT_ANTIALIAS, ACCENT)
+        side = spot[1]
+        qr = q.get_rect(midleft=(r.right + 6, r.top + 10)) if side == "left" else \
+            q.get_rect(midright=(r.left - 6, r.top + 10))
+        target.blit(q, qr)
 
 
 def _draw_timer(target, big_font, small_font, remaining_ms):
@@ -552,6 +614,9 @@ def run_alchemy(items=None):
     manual_open = False         # 閱讀說明書時倒數照常進行
     wrong_bag_count = 0         # 「漁父的包包」放錯幾次
     last_tick = None            # 最後 10 秒每秒響一次
+    ta_spot = random.choice(TA_SPOTS)   # 這次小助教躲哪個角落
+    ta_shown_ms = None          # 小助教出現多久了（None = 還沒出現）
+    ta_mercy = False            # 點到小助教過關
 
     music.play("tension")
     pygame.key.stop_text_input()
@@ -571,6 +636,10 @@ def run_alchemy(items=None):
             if secs_left <= 10 and secs_left != last_tick:
                 last_tick = secs_left
                 sfx.play("tick")
+            if unlocked and ta_shown_ms is None and remaining_ms <= TA_PEEK_SEC * 1000:
+                ta_shown_ms = 0
+            elif ta_shown_ms is not None:
+                ta_shown_ms += dt
         else:
             success_ms -= dt
             if success_ms <= 0:
@@ -606,7 +675,16 @@ def run_alchemy(items=None):
                 if vpos is None:
                     continue
                 mouse = vpos
-                if MANUAL_ICON_RECT.collidepoint(mouse):
+                if ta_shown_ms is not None and _ta_rect(ta_spot, ta_shown_ms).collidepoint(mouse):
+                    # 彩蛋：點到小助教 → 直接過關（倒數停止，照成功流程銜接過關劇情）
+                    ta_mercy, ta_shown_ms = True, None
+                    success_ms = SUCCESS_MS
+                    sliding = hint_for = None
+                    sfx.stop_fisherman_sound()
+                    sfx.play("success")
+                    achievements.unlock("ta_mercy")
+                    print("[alchemy_scene] 點到小助教，直接過關")
+                elif MANUAL_ICON_RECT.collidepoint(mouse):
                     manual_open = True
                     sfx.play("paper")
                 elif missing and not unlocked and FISH_RECT.collidepoint(mouse):
@@ -623,6 +701,9 @@ def run_alchemy(items=None):
                     for b, t in zip(board.blocks, tiles):
                         t.pos = [float(v) for v in _cell_pos(b)]
                     sliding = hint_for = None
+                    ta_spot = random.choice(TA_SPOTS)    # 重置時小助教也換個角落躲
+                    if ta_shown_ms is not None:
+                        ta_shown_ms = 0
                     sfx.play("slide")
                 elif unlocked and success_ms is None and HINT_RECT.collidepoint(mouse):
                     hint_for = _board_key(board)                # 提示一步
@@ -756,10 +837,14 @@ def run_alchemy(items=None):
             _draw_map_button(target, font, not dragging and sliding is None and not manual_open
                              and MAP_RECT.collidepoint(mouse))
         _draw_timer(target, big_font, font, remaining_ms)
+        if ta_shown_ms is not None and success_ms is None:
+            _draw_peek_ta(target, font, ta_spot, ta_shown_ms,
+                          not dragging and sliding is None and not manual_open
+                          and _ta_rect(ta_spot, ta_shown_ms).collidepoint(mouse))
 
         # 下方提示
         if success_ms is not None:
-            ok = big_font.render("成功！", FONT_ANTIALIAS, ACCENT)
+            ok = big_font.render(TA_MERCY_TEXT if ta_mercy else "成功！", FONT_ANTIALIAS, ACCENT)
             okr = ok.get_rect(midright=(BOARD_RECT.left - 100, BOARD_RECT.centery))
             _panel(target, okr.inflate(40, 16), (0, 0, 0, 190), ACCENT, 3, 10)
             target.blit(ok, okr)
