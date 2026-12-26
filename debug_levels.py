@@ -31,6 +31,21 @@ def _oj():
     return run_computer()
 
 
+def _oj_problem(index):
+    """NTHU OJ 指定題目：測試時暫時把題庫換成只有這一題，玩完換回來（不改 nthu_oj／oj_judge）。"""
+    def run():
+        from scenes import oj_judge
+        from scenes.exam_scene import run_computer
+        import scenes.nthu_oj                              # 先載入（它載入時會用到完整題庫）
+        real = oj_judge.PROBLEMS
+        oj_judge.PROBLEMS = [real[index]]
+        try:
+            return run_computer()
+        finally:
+            oj_judge.PROBLEMS = real
+    return run
+
+
 def _euler():
     from scenes.euler_map import run_euler_map
     return run_euler_map()
@@ -100,13 +115,25 @@ def _selfie():
     return play_blackboard_photo()             # 對話＋小遊戲
 
 
+def _rhythm():
+    from scenes.rhythm_game import run_rhythm
+    return run_rhythm()                        # 只有音遊（選難度 Normal／Hard）
+
+
+def _nailong():
+    from scenes.rhythm_game import play_nailong_event
+    return play_nailong_event()                # 「我才是奶龍」對話＋音遊
+
+
 # (指令名稱, 選單文字, 函式)
 LEVELS = [
-    ("findroom", "上機考｜找教室（八皇后）", _find_room),
-    ("note", "上機考｜紙條（OJ 帳密）", _note),
-    ("oj", "上機考｜NTHU OJ", _oj),
-    ("euler", "上機考｜舊紙地圖（一筆畫）", _euler),
-    ("exam", "上機考｜整章（找教室→OJ→地圖）", _exam_chapter),
+    ("findroom", "八皇后｜找教室", _find_room),
+    ("note", "NTHU OJ｜紙條（帳密）", _note),
+    ("oj", "NTHU OJ｜隨機一題", _oj),
+    *[(f"oj{i + 1}", f"NTHU OJ｜第 {i + 1} 題 {pid}", _oj_problem(i))
+      for i, pid in enumerate(["14159", "14160", "14161", "14162", "14163"])],
+    ("euler", "一筆畫｜舊紙地圖", _euler),
+    ("exam", "上機考｜整章（八皇后→OJ→一筆畫）", _exam_chapter),
     ("walk", "校園地圖｜劉炯朗館 → 湖畔碼頭（狗帶路＋撿底片）", _walk_to_lake),
     ("walkfree", "校園地圖｜自由走（化學館／湖畔碼頭）", _walk_free),
     ("fishing", "成功湖｜釣魚", _fishing),
@@ -116,15 +143,17 @@ LEVELS = [
     ("alchemy0", "化學館｜配對＋華容道（沒有材料）", _alchemy_none),
     ("alchemychapter", "化學館｜整章（含大地圖、回去釣魚）", _alchemy_chapter),
     ("selfie", "綜四｜黑板前自拍", _selfie),
+    ("rhythm", "大草坪｜奶龍音遊（選難度）", _rhythm),
+    ("nailong", "大草坪｜我才是奶龍（對話＋音遊）", _nailong),
 ]
 
-ROW_H, ROW_W = 72, 900
-TOP = 170
+ROW_H, ROW_W = 64, 880
+TOP = 150
 
 
 def _row_rect(i):
-    col, row = divmod(i, 7)
-    return pygame.Rect(60 + col * (ROW_W + 60), TOP + row * (ROW_H + 18), ROW_W, ROW_H)
+    col, row = divmod(i, 11)
+    return pygame.Rect(50 + col * (ROW_W + 60), TOP + row * (ROW_H + 12), ROW_W, ROW_H)
 
 
 def run_level(key):
@@ -148,10 +177,10 @@ def run_level(key):
 def menu():
     canvas = get_virtual_screen()
     clock = pygame.time.Clock()
-    title_font, font, small = _make_font(56), _make_font(36), _make_font(30)
+    title_font, font, small = _make_font(56), _make_font(32), _make_font(30)
     mouse = (0, 0)
-    last = "點一關開始；數字鍵 1~9、0、-、=、q、w、e 也可以。Esc 離開。"
-    keys = "1234567890-=qwe"
+    last = "點一關開始；也可以按每項前面的按鍵。Esc 離開。"
+    keys = "1234567890qwertyuiopasdfghjkl"
     while True:
         clock.tick(60)
         chosen = None
