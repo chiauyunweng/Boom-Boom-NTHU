@@ -236,7 +236,9 @@ class _WalkingTA:
         y = self.a[1] + (self.b[1] - self.a[1]) * k
         if self.walking():                                   # 一蹦一蹦的走路感
             y -= abs(math.sin(self.t / 150)) * 8
-        return pygame.Rect(round(x), round(y), TA_SIZE, TA_SIZE)
+        # 點擊範圍 = 圖片實際大小，置中放在路線上那一格 TA_SIZE x TA_SIZE 裡
+        w, h = _peek_ta_image().get_size()
+        return pygame.Rect(round(x) + (TA_SIZE - w) // 2, round(y) + (TA_SIZE - h) // 2, w, h)
 
     def clickable(self):
         return self.alpha() > 0.3
@@ -247,9 +249,9 @@ class _WalkingTA:
         if self.walking():                                   # 走路時左右搖擺
             img = pygame.transform.rotate(img, math.sin(self.t / 150) * 7)
         img.set_alpha(round(255 * self.alpha()))
-        if hover:                                            # 滑過去：淡淡的光圈＋「？」
-            glow = pygame.Surface((TA_SIZE + 24, TA_SIZE + 24), pygame.SRCALPHA)
-            pygame.draw.circle(glow, (255, 230, 120, 110), (glow.get_width() // 2,) * 2, glow.get_width() // 2)
+        if hover:                                            # 滑過去：圖片後面一層淡淡的亮光＋「？」
+            glow = pygame.Surface(r.inflate(16, 16).size, pygame.SRCALPHA)
+            pygame.draw.rect(glow, (255, 230, 120, 90), glow.get_rect(), border_radius=14)
             target.blit(glow, glow.get_rect(center=r.center))
         target.blit(img, img.get_rect(center=r.center))
         if hover:
@@ -263,21 +265,17 @@ _peek_cache = {}
 
 
 def _peek_ta_image():
-    """小助教頭像（圓形底）；沿用上機考的助教立繪。找不到素材時畫一個圓臉。"""
+    """小助教：直接用上機考的助教立繪（裁掉四周透明邊、等比縮進 TA_SIZE x TA_SIZE，保留透明背景，不裁圓）。
+    找不到素材時用一張寫著「助教」的小牌子代替。"""
     if "img" not in _peek_cache:
         from scenes.exam_scene import _ta_portrait      # 延後 import：exam_scene 也 import 本模組
-        surf = pygame.Surface((TA_SIZE, TA_SIZE), pygame.SRCALPHA)
-        pygame.draw.circle(surf, (255, 244, 214), (TA_SIZE // 2, TA_SIZE // 2), TA_SIZE // 2)
-        img = _ta_portrait((TA_SIZE - 8, TA_SIZE - 6))
-        if img is not None:
-            surf.blit(img, img.get_rect(midbottom=(TA_SIZE // 2, TA_SIZE - 2)))
-        else:
-            pygame.draw.circle(surf, (240, 200, 160), (TA_SIZE // 2, TA_SIZE // 2), TA_SIZE // 2 - 10)
-        mask = pygame.Surface((TA_SIZE, TA_SIZE), pygame.SRCALPHA)  # 裁成圓形
-        pygame.draw.circle(mask, (255, 255, 255, 255), (TA_SIZE // 2, TA_SIZE // 2), TA_SIZE // 2)
-        surf.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
-        pygame.draw.circle(surf, (200, 190, 160), (TA_SIZE // 2, TA_SIZE // 2), TA_SIZE // 2, 3)
-        _peek_cache["img"] = surf
+        img = _ta_portrait((TA_SIZE, TA_SIZE))
+        if img is None:
+            img = pygame.Surface((TA_SIZE, TA_SIZE), pygame.SRCALPHA)
+            pygame.draw.rect(img, (240, 200, 160), img.get_rect(), border_radius=12)
+            lab = _make_font(24).render("助教", FONT_ANTIALIAS, (40, 30, 20))
+            img.blit(lab, lab.get_rect(center=img.get_rect().center))
+        _peek_cache["img"] = img
     return _peek_cache["img"]
 
 
