@@ -38,9 +38,14 @@ FIND_ROOM_SEC = 60            # 階段一：找教室 1 分鐘
 COMPUTER_SEC = 300            # 階段三：NTHU OJ（登入＋選題＋debug）5 分鐘
 SEAT_PENALTY_SEC = 5          # 點錯座位扣的秒數（0 = 不扣）
 TLE_ENDING_FAILS = 3          # 這一輪上機考累計失敗（超時）幾次就強制進 TLE 結局
-# 紙條上的 OJ 帳密（暫定）。密碼是純數字（最多 7 位）時會畫成「對折才看得出來」的 7 段數字，否則直接寫明文
-OJ_USERNAME = "s113062001"
-OJ_PASSWORD = "11539"
+# 紙條上的 OJ 帳密：每次拿到紙條（進關、重來）都重新隨機產生，見 new_oj_credentials()
+# 帳號 = OJ_USER_PREFIX + 3 位數字；密碼 = OJ_PW_LEN 碼英數混合（至少 1 個英文、1 個數字），
+# 只用 OJ_PW_CHARS 裡的字：每個字畫成 7 段顯示時都長得不一樣，也排除 0/O、1/l/I、5/S、6/b、8/B 這類容易看錯的
+OJ_USER_PREFIX = "s115062"
+OJ_PW_LEN = (6, 8)
+OJ_PW_DIGITS = "234579"
+OJ_PW_LETTERS = "AbCdEFHJLPUnrt"
+OJ_PW_CHARS = OJ_PW_DIGITS + OJ_PW_LETTERS
 
 BG_FIND_ROOM = "bg_game_find_room.png"
 BG_COMPUTER = "bg_computer.png"          # 還沒有圖檔時會自動用程式畫的佔位桌面
@@ -598,8 +603,9 @@ def run_find_room():
 # 紙條約 2/3 處有一道摺痕。左上寫著 OJ 帳號；密碼的每一位數字是一個 7 段顯示格，
 # 筆畫拆成兩半：一半畫在摺痕右邊，另一半以摺痕為軸「鏡像」畫在左邊。
 # 沿摺痕對折（或按紙條下方的「對折」）時兩半疊在一起，才看得出完整的數字。
-# 拆法由 _split_digit 依 OJ_PASSWORD 自動產生，改密碼不用重畫；密碼不是純數字時直接寫明文。
+# 拆法由 _split_digit 依當局密碼自動產生；密碼越長，每格畫得越窄（兩半加起來要塞得進紙條）。
 CW, CH, PITCH, FIRST_OFFSET, STROKE = 44, 150, 66, 34, 9
+NOTE_PW_LEFT = 230            # 摺痕左邊的鏡像筆畫最多畫到這裡（不壓到「密碼」兩個字）
 _H = CH / 2
 # 7 段顯示的線段（格內座標）：("h", x1, x2, y) 水平；("v", x, y1, y2) 垂直
 _SEGMENTS = {
@@ -609,7 +615,35 @@ _SEGMENTS = {
 _DIGIT_SEGS = {
     "0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc",
     "5": "afgcd", "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg",
+    # 密碼用得到的英文字（7 段顯示的寫法；大小寫照顯示出來的樣子）
+    "A": "abcefg", "b": "cdefg", "C": "adef", "d": "bcdeg", "E": "adefg", "F": "aefg",
+    "H": "bcefg", "J": "bcde", "L": "def", "P": "abefg", "U": "bcdef", "n": "ceg", "r": "eg", "t": "defg",
 }
+_creds = {}
+
+
+def new_oj_credentials(rng=random):
+    """重新產生這一局的 OJ 帳密（紙條、登入判定、OJ 右上角與 Status 的 Username 都讀這一組），回傳 (帳號, 密碼)。"""
+    user = f"{OJ_USER_PREFIX}{rng.randint(0, 999):03d}"
+    from scenes.nthu_oj import is_sqli      # 延後 import：nthu_oj 也 import 本模組
+    while True:                             # 密碼不能剛好被當成 SQL Injection（不然照紙條輸入反而登不進去）
+        n = rng.randint(*OJ_PW_LEN)
+        pw = [rng.choice(OJ_PW_DIGITS), rng.choice(OJ_PW_LETTERS)] + [rng.choice(OJ_PW_CHARS) for _ in range(n - 2)]
+        rng.shuffle(pw)
+        pw = "".join(pw)
+        if not is_sqli(pw):
+            break
+    _creds.update(user=user, pw=pw)
+    _note_cache.clear()                     # 紙條要照新密碼重畫
+    print(f"[exam_scene] 這一局的 OJ 帳密：{_creds['user']} / {_creds['pw']}")
+    return _creds["user"], _creds["pw"]
+
+
+def oj_credentials():
+    """目前這一局的 (帳號, 密碼)；還沒產生過就先產生一組。"""
+    if not _creds:
+        new_oj_credentials()
+    return _creds["user"], _creds["pw"]
 NOTE_FOLD_MS = 450
 NOTE_FOLD_BTN = pygame.Rect(0, 0, 260, 70)
 NOTE_FOLD_BTN.midtop = (SCREEN_W // 2, NOTE_RECT.bottom + 24)
@@ -625,31 +659,54 @@ def _split_digit(digit, k):
     return segs[k % 2::2], segs[1 - k % 2::2]
 
 
-def _stroke_rect(seg, ox, oy, fold_x, mirror):
+def _stroke_rect(seg, ox, oy, fold_x, mirror, cw=CW):
     kind = seg[0]
     if kind == "h":
         _, x1, x2, y = seg
+        x2 = x2 * cw // CW
         xa, xb, ya, yb = ox + x1, ox + x2, oy + y, oy + y
     else:
         _, x, y1, y2 = seg
+        x = x * cw // CW
         xa, xb, ya, yb = ox + x, ox + x, oy + y1, oy + y2
-    if mirror:                                   # 以摺痕為軸左右翻轉
-        xa, xb = 2 * fold_x - xa, 2 * fold_x - xb
     h = STROKE // 2
-    return pygame.Rect(min(xa, xb) - h, min(ya, yb) - h,
-                       abs(xb - xa) + STROKE, abs(yb - ya) + STROKE)
+    r = pygame.Rect(min(xa, xb) - h, min(ya, yb) - h, abs(xb - xa) + STROKE, abs(yb - ya) + STROKE)
+    if mirror:                                   # 以摺痕為軸左右翻轉：整個矩形翻過去（左右緣對調），對折時剛好疊回原位
+        r.x = 2 * fold_x - r.right
+    return r
 
 
 _note_cache = {}
+NOTE_PW_SIZE = 96             # 對折後密碼的字級（點陣字用 16 的倍數最清楚）
+
+
+def _draw_pw_text(target, pw, area):
+    """在 area 裡由左而右畫密碼：等寬格子、粗體（往右多描 3px）、橘色；太長就縮小字級。"""
+    size = NOTE_PW_SIZE
+    while size > 32:
+        font = _make_font(size)
+        cell = max(font.size(c)[0] for c in pw) + size // 8
+        if cell * len(pw) <= area.w:
+            break
+        size -= 16
+    for k, c in enumerate(pw):
+        g = font.render(c, FONT_ANTIALIAS, ORANGE)
+        r = g.get_rect(center=(area.x + k * cell + cell // 2, area.centery))
+        target.blit(g, r)
+        target.blit(g, r.move(3, 0))
 
 
 def _build_note():
     """預先畫好紙條：{"full": 整張, "fold_x": 摺痕位置, "folded": 對折後的樣子}。"""
     if _note_cache:
         return _note_cache
+    user, pw = oj_credentials()
     local = pygame.Rect(0, 0, *NOTE_RECT.size)
-    digits = OJ_PASSWORD.isdigit() and 0 < len(OJ_PASSWORD) <= 7
-    span = FIRST_OFFSET + len(OJ_PASSWORD) * PITCH
+    digits = 0 < len(pw) and all(c in _DIGIT_SEGS for c in pw)
+    # 每格間距：兩半（右邊正的、左邊鏡像）加起來要塞進「密碼」字樣到紙條右緣之間
+    pitch = min(PITCH, ((local.w - 40 - NOTE_PW_LEFT) // 2 - FIRST_OFFSET) // max(1, len(pw)))
+    cw = pitch - (PITCH - CW)
+    span = FIRST_OFFSET + len(pw) * pitch
     fold_x = local.w - 40 - span if digits else local.w * 2 // 3
 
     paper = pygame.Surface(local.size, pygame.SRCALPHA)
@@ -677,31 +734,33 @@ def _build_note():
     ink = (20, 20, 20)
     f64, f48 = _make_font(64), _make_font(48)
     s.blit(f48.render("NTHU OJ", FONT_ANTIALIAS, (90, 70, 50)), (56, 40))
-    s.blit(f64.render(f"帳號 {OJ_USERNAME}", FONT_ANTIALIAS, ink), (56, 120))
+    s.blit(f64.render(f"帳號 {user}", FONT_ANTIALIAS, ink), (56, 120))
     pw_label = f64.render("密碼", FONT_ANTIALIAS, ink)
     oy = 250
     s.blit(pw_label, pw_label.get_rect(midleft=(56, oy + CH // 2)))
     right = pygame.Surface(local.size, pygame.SRCALPHA)           # 只有摺痕右邊的筆畫（對折時透出來）
     if digits:
-        for k, d in enumerate(OJ_PASSWORD):
-            ox = fold_x + FIRST_OFFSET + k * PITCH
+        for k, d in enumerate(pw):
+            ox = fold_x + FIRST_OFFSET + k * pitch
             r_segs, l_segs = _split_digit(d, k)
             for name in r_segs:
-                pygame.draw.rect(right, ORANGE, _stroke_rect(_SEGMENTS[name], ox, oy, fold_x, False))
+                pygame.draw.rect(right, ORANGE, _stroke_rect(_SEGMENTS[name], ox, oy, fold_x, False, cw))
             for name in l_segs:
-                pygame.draw.rect(s, ORANGE, _stroke_rect(_SEGMENTS[name], ox, oy, fold_x, True))
+                pygame.draw.rect(s, ORANGE, _stroke_rect(_SEGMENTS[name], ox, oy, fold_x, True, cw))
         s.blit(right, (0, 0))
     else:
-        t = f64.render(OJ_PASSWORD, FONT_ANTIALIAS, ORANGE)
+        t = f64.render(pw, FONT_ANTIALIAS, ORANGE)
         s.blit(t, t.get_rect(midleft=(pw_label.get_rect().w + 90, oy + CH // 2)))
     pygame.draw.rect(s, (150, 120, 80), local, 5, border_radius=10)
 
-    # 對折後：左半張翻到摺痕右邊（字變鏡像、鏡像的筆畫變正），右半張的筆畫從紙背透出來
-    flap = pygame.transform.flip(s.subsurface((0, 0, fold_x, local.h)), True, False)
-    folded = flap.copy()
-    under = right.subsurface((fold_x, 0, local.w - fold_x, local.h)).copy()
-    under.set_alpha(200)
-    folded.blit(under, (0, 0))
+    # 對折後：兩半筆畫疊成完整的字。直接重畫一張正向的紙（文字不鏡像），
+    # 密碼改用放大的等寬點陣字、粗體、統一顏色，每個字放在固定寬的格子裡，一眼就看得清楚
+    folded = paper.subsurface((0, 0, fold_x, local.h)).copy()
+    folded.blit(f48.render("NTHU OJ", FONT_ANTIALIAS, (90, 70, 50)), (56, 40))
+    folded.blit(f64.render(f"帳號 {user}", FONT_ANTIALIAS, ink), (56, 120))
+    label_r = pw_label.get_rect(midleft=(56, oy + CH // 2))
+    folded.blit(pw_label, label_r)
+    _draw_pw_text(folded, pw, pygame.Rect(label_r.right + 36, oy, fold_x - 40 - label_r.right - 36, CH))
     pygame.draw.rect(folded, (150, 120, 80), folded.get_rect(), 5, border_radius=10)
 
     _note_cache.update(full=s, fold_x=fold_x, folded=folded,
@@ -1013,6 +1072,7 @@ def play_exam_chapter(fails=0, on_fail=None):
             continue
         # ---- 階段三：紙條 + NTHU OJ；失敗只回到拿到紙條處 ----
         while True:
+            new_oj_credentials()                    # 每次拿到紙條（含重來）都是新的一組帳密
             play_dialogue("puzzle_find_room_correct", events={"show_note": show_note})
             _tle_text = fails + 1 >= TLE_ENDING_FAILS
             if run_computer():

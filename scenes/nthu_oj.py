@@ -12,7 +12,7 @@ Esc 或點別的地方取消輸入。
 並解鎖成就 exam_trash「上機考垃圾」（只解鎖一次）。
 
 流程（全部在同一個倒數 COMPUTER_SEC 內）：
-    Login   → 輸入紙條上的帳密（exam_scene.OJ_USERNAME / OJ_PASSWORD）
+    Login   → 輸入紙條上的帳密（每一局隨機產生，exam_scene.oj_credentials()）
               帳號或密碼含 SQL Injection 字串 → 解鎖成就 good_hacker「我們是好駭客」（只有成就通知），不放行
     Contest → 混了幾個作業，只有這次抽到的題目（oj_judge.PROBLEMS 隨機一題）是目標；點其他的會被吐槽
     Submit  → 淡黃色程式碼編輯框，預設程式（題目的 buggy_code）有 1～2 個 bug，可直接用鍵盤修改
@@ -41,8 +41,8 @@ from scenes.dialogue_scene import (
     FONT_ANTIALIAS, SCREEN_H, SCREEN_W, _make_font, handle_window_event, screen_to_virtual,
 )
 from scenes.exam_scene import (
-    COMPUTER_SEC, OJ_PASSWORD, OJ_USERNAME, _Frame, _NoteView, _draw_ta_hint, _draw_ta_portrait,
-    _draw_timer, _is_close_event, _quit, _show_tle, _tick_sound,
+    COMPUTER_SEC, _Frame, _NoteView, _draw_ta_hint, _draw_ta_portrait,
+    _draw_timer, _is_close_event, _quit, _show_tle, _tick_sound, oj_credentials,
 )
 
 # ---------------- 可調整設定 ----------------
@@ -507,6 +507,7 @@ def run_oj():
 
 class _OJ:
     def __init__(self):
+        self.user, self.pw = oj_credentials()     # 這一局紙條上的帳密
         self.frame = _Frame()
         self.clock = pygame.time.Clock()
         self.f32, self.f48 = _make_font(32), _make_font(48)
@@ -584,7 +585,7 @@ class _OJ:
         lw = self.f32.size("Logout")[0]
         rects["Logout"] = pygame.Rect(WIN_W - 20 - lw - 28, NAV.y, lw + 28, NAV.h)
         rects["Login"] = rects["Logout"].copy()
-        uw = self.f32.size(OJ_USERNAME)[0] + 28
+        uw = self.f32.size(self.user)[0] + 28
         rects["user"] = pygame.Rect(rects["Logout"].x - uw, NAV.y, uw, NAV.h)
         assert rects["Search Site"].right <= rects["user"].x, "導覽列太擠：帳號會蓋到 Search Site"
         return rects
@@ -710,11 +711,11 @@ class _OJ:
                 achievements.unlock("good_hacker", renotify=True)
             self._login_failed(user)
             return
-        if user.strip() == OJ_USERNAME and pw == OJ_PASSWORD:
+        if user.strip() == self.user and pw == self.pw:
             sfx.play("success")
             self.logged_in = True
             self.login_error = ""
-            self._say(f"Welcome back, {OJ_USERNAME}!", "info", 1800)
+            self._say(f"Welcome back, {self.user}!", "info", 1800)
             self._go("contest")
             return
         sfx.play("buzz")
@@ -728,7 +729,7 @@ class _OJ:
     def _submit(self):
         sfx.play("pickup")
         row = {"sid": self.next_sid, "time": datetime.datetime.now().replace(microsecond=0),
-               "user": OJ_USERNAME, "pid": self.pid, "label": "Judging...", "ok": None,
+               "user": self.user, "pid": self.pid, "label": "Judging...", "ok": None,
                "lang": "Python 3", "mine": True}
         self.next_sid += random.randint(2, 9)
         self.status.insert(0, row)
@@ -1232,7 +1233,7 @@ class _OJ:
             target.blit(t, t.get_rect(center=r[name].center))
         right = ["user", "Logout"] if self.logged_in else ["Login"]
         for name in right:
-            label = OJ_USERNAME if name == "user" else name
+            label = self.user if name == "user" else name
             if name != "user" and hov(name):
                 pygame.draw.rect(target, (40, 74, 132), r[name])
             t = self.f32.render(label, FONT_ANTIALIAS, (255, 230, 150) if name == "user" else NAV_TEXT)
