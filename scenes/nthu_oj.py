@@ -3,6 +3,9 @@
 OJ 是桌面上一個非全螢幕的瀏覽器視窗（WIN_W x WIN_H），按住頂部分頁列、網址列兩旁或導覽列空白處可以拖曳；
 網址列可以點下去輸入，按 Enter 前往：網域不是 OJ_HOST → 解鎖成就 cheat_attempt「作弊未遂」，不會真的離開 OJ；
 Esc 或點別的地方取消輸入。
+分頁列的「+」開一個新分頁：只有一個搜尋框（就是網址列），輸入含 google、claude、chatgpt 等搜尋／AI 關鍵字
+（SEARCH_CHEAT_WORDS，不分大小寫、部分比對）按 Enter → 跳警告、關掉新分頁切回 OJ，解鎖「作弊未遂」；
+其他文字只會顯示「無法連線／考場網路已封鎖」。點 OJ 分頁切回去，點新分頁的 × 關掉；OJ 的作答狀態都不受影響。
 視窗後面的桌面藏著一張盯著你看的助教。拖開視窗、露出助教超過 REVEAL_RATIO → Jump Scare，
 並解鎖成就 focus_on_exam「好好寫上機考」（每次進關最多嚇一次；嚇完助教就離開桌面）。
 成就只會解鎖一次，但已經解鎖過時再觸發彩蛋，還是會再跳一次通知。
@@ -55,6 +58,12 @@ AC_HOLD_MS = 1300             # All Accepted 出現後停留多久才進劇情
 OJ_HOST = "acm.cs.nthu.edu.tw"
 URL_MAX = 100                 # 網址列最多輸入幾個字
 CHEAT_WARNING = "上機考中，禁止瀏覽其他網站！"
+SEARCH_CHEAT_WORDS = ("google", "claude", "gemini", "chatgpt", "openai", "gpt", "perplexity", "copilot",
+                      "stackoverflow", "stack overflow", "github", "bing", "deepseek", "grok", "baidu")
+SEARCH_CHEAT_WARNING = "上機考不准開外掛！"
+NEWTAB_TITLE = "新分頁"
+NEWTAB_PLACEHOLDER = "搜尋或輸入網址"
+NEWTAB_BLOCKED = ("無法連線", "考場網路已封鎖")
 JUDGING_MS = 800              # 「Judging...」顯示多久才出結果
 TOAST_MS = 2600
 TLE_COLOR = (235, 45, 45)     # 時間到的 TLE 大字顏色
@@ -109,6 +118,9 @@ SCARE_TEXT = "好好寫上機考！"
 CHROME_H = 96                            # 分頁列 0~48 ＋ 網址列 48~96
 TAB = pygame.Rect(150, 8, 440, 40)       # 讓開視窗在預設位置時左上角的遊戲按鈕
 URL_BAR = pygame.Rect(150, 54, 1240, 36)
+NEW_TAB = pygame.Rect(TAB.right + 6, 8, 300, 40)          # 按「+」開出來的新分頁
+SEARCH_BOX = pygame.Rect(0, 0, 860, 66)                    # 新分頁中間的搜尋框（打的字跟網址列同步）
+SEARCH_BOX.midtop = (WIN_W // 2, 470)
 WIN_BTNS = [pygame.Rect(WIN_W - 150 + i * 48, 6, 44, 36) for i in range(3)]   # － 最小化、□ 裝飾、× 會吐槽
 NAV = pygame.Rect(0, CHROME_H, WIN_W, 60)
 CONTENT = pygame.Rect(0, NAV.bottom, WIN_W, WIN_H - NAV.bottom)
@@ -559,6 +571,9 @@ class _OJ:
         self.url = None                     # 網址列輸入中的文字；None = 沒在輸入
         self.url_cur = 0                    # 游標位置
         self.url_all = False                # 全選中（下一次打字整段取代）
+        self.tab = "oj"                     # 目前看的分頁："oj" 或 "new"（按「+」開的新分頁）
+        self.newtab = False                 # 新分頁開著嗎
+        self.blocked = None                 # 新分頁上一次送出的文字（顯示「考場網路已封鎖」）
         now = datetime.datetime.now().replace(microsecond=0)
         self.now = now
         sid = 3218840
@@ -601,18 +616,91 @@ class _OJ:
         return None
 
     def _is_drag_handle(self, pos):
-        """分頁列／網址列兩旁（視窗按鈕、網址輸入框除外）與導覽列的空白處可以拖曳視窗。"""
+        """分頁列／網址列兩旁（視窗按鈕、分頁、「+」、網址輸入框除外）與導覽列的空白處可以拖曳視窗。"""
         if URL_BAR.collidepoint(pos):
             return False
         if pos[1] < CHROME_H:
-            return not any(b.collidepoint(pos) for b in WIN_BTNS)
-        return NAV.collidepoint(pos) and self._nav_hit(pos) is None
+            return not any(b.collidepoint(pos) for b in WIN_BTNS + self._tab_rects())
+        return self.tab == "oj" and NAV.collidepoint(pos) and self._nav_hit(pos) is None
+
+    # ---------- 分頁 ----------
+    def _plus_rect(self):
+        return pygame.Rect((NEW_TAB if self.newtab else TAB).right + 10, 10, 36, 36)
+
+    def _tab_rects(self):
+        return [TAB, self._plus_rect()] + ([NEW_TAB] if self.newtab else [])
+
+    @staticmethod
+    def _close_rect(tab):
+        return pygame.Rect(tab.right - 42, tab.y + 4, 32, 32)
+
+    def _open_newtab(self):
+        self.newtab = True
+        self.blocked = None
+        self._switch_tab("new")
+        sfx.play("pickup")
+
+    def _close_newtab(self):
+        self.newtab = False
+        self.blocked = None
+        self._switch_tab("oj")
+        sfx.play("cancel")
+
+    def _switch_tab(self, tab):
+        self.tab = tab
+        self.ime_rect = None
+        if tab == "new":                    # 新分頁一打開就能直接打字
+            self.url, self.url_cur, self.url_all = "", 0, False
+        else:
+            self.url = None
+
+    def _click_tabs(self, pos):
+        """點到分頁列上的分頁、×、「+」就處理並回傳 True。"""
+        if self._plus_rect().collidepoint(pos):
+            if self.newtab:
+                self._switch_tab("new")
+            else:
+                self._open_newtab()
+            return True
+        if self.newtab and NEW_TAB.collidepoint(pos):
+            if self._close_rect(NEW_TAB).collidepoint(pos):
+                self._close_newtab()
+            else:
+                self._switch_tab("new")
+            return True
+        if TAB.collidepoint(pos):
+            if self._close_rect(TAB).collidepoint(pos):
+                sfx.play("buzz")
+                self._say("上機考中，不能關掉 OJ！", "danger")
+            elif self.tab != "oj":
+                self._switch_tab("oj")
+                sfx.play("pickup")
+            return True
+        return False
+
+    def _search(self, text):
+        """新分頁按 Enter：搜尋／AI 關鍵字 → 作弊未遂；OJ 網址 → 切回 OJ；其他 → 考場網路已封鎖。"""
+        low = text.strip().lower()
+        if not low:
+            return
+        if any(w in low for w in SEARCH_CHEAT_WORDS):
+            sfx.play("buzz")
+            self._close_newtab()
+            self._say(SEARCH_CHEAT_WARNING, "danger")
+            achievements.unlock("cheat_attempt")            # 「作弊未遂」；只解鎖一次、不重複跳通知
+        elif not is_outside_oj(low):
+            self._close_newtab()
+        else:
+            sfx.play("buzz")
+            self.blocked = text.strip()
 
     def _say(self, text, style="info", ms=TOAST_MS):
         self.toast = (text, style, ms)
 
     # ---------- 網址列 ----------
     def _page_url(self):
+        if self.tab == "new":
+            return ""
         path = {"login": "users/login/", "contest": "contest/", "submit": f"users/submit/{self.pid}",
                 "status": "status/"}[self.page]
         return f"https://{OJ_HOST}/{path}"
@@ -665,6 +753,11 @@ class _OJ:
             self.url_cur, self.url_all = max(0, min(len(self.url), to)), False
 
     def _url_enter(self):
+        if self.tab == "new":
+            text, self.url = self.url, ""
+            self.url_cur, self.url_all = 0, False
+            self._search(text)
+            return
         outside = is_outside_oj(self.url)
         self.url = None                     # 網址列一律跳回目前頁面的網址
         if outside:
@@ -820,7 +913,7 @@ class _OJ:
     # ---------- 事件 ----------
     def _click(self, pos):
         """pos 是視窗內座標。"""
-        name = self._nav_hit(pos)
+        name = self._nav_hit(pos) if self.tab == "oj" else None
         if name:
             self._nav_click(name)
             return
@@ -830,6 +923,12 @@ class _OJ:
         if WIN_BTNS[2].collidepoint(pos):
             sfx.play("buzz")
             self._say("上機考中，不能關掉 OJ！", "danger")
+            return
+        if pos[1] < CHROME_H and self._click_tabs(pos):
+            return
+        if self.tab == "new":
+            if SEARCH_BOX.collidepoint(pos) and self.url is None:
+                self._switch_tab("new")
             return
         if self.hint_level and TA_RECT.collidepoint(pos):       # 點助教：收起／再看一次目前的提示
             self.hint_ms = 0 if self.hint_ms > 500 else HINT_SHOW_MS
@@ -874,7 +973,10 @@ class _OJ:
         return bool(mine) and mine[0]["ok"] is False and self.judging is None
 
     def _key(self, event):
-        if self.page == "login":
+        if self.tab == "new":                       # 新分頁：打字一律進搜尋框（網址列）
+            self._switch_tab("new")
+            self._url_key(event)
+        elif self.page == "login":
             if event.key == pygame.K_TAB:
                 self.focus = "pass" if self.focus == "user" else "user"
             elif event.key == pygame.K_BACKSPACE:
@@ -885,7 +987,10 @@ class _OJ:
             self.editor.key(event)
 
     def _text(self, text):
-        if self.page == "login":
+        if self.tab == "new":
+            self._switch_tab("new")
+            self._url_insert(text)
+        elif self.page == "login":
             text = "".join(c for c in text if c.isprintable())
             self.fields[self.focus] = (self.fields[self.focus] + text)[:40]
         elif self.page == "submit":
@@ -927,6 +1032,11 @@ class _OJ:
             if not self.minimized and self.win.collidepoint(vpos) and URL_BAR.collidepoint(self.mouse):
                 self._click_url(self.mouse)
                 return
+            if (self.tab == "new" and not self.minimized and self.win.collidepoint(vpos)
+                    and SEARCH_BOX.collidepoint(self.mouse)):
+                if self.url is None:
+                    self._switch_tab("new")
+                return
             self.url = None                                 # 點別的地方：取消網址輸入
             if NOTE_BTN.collidepoint(vpos):
                 self.note = _NoteView(self._stage_ms)   # 對折按鈕依進入 OJ 後經過的時間解鎖
@@ -941,7 +1051,8 @@ class _OJ:
             elif self._icon_at(vpos):
                 self.popup = self._icon_at(vpos)
                 sfx.play("pickup")
-        elif event.type == pygame.MOUSEWHEEL and not self.minimized and self.page == "submit" and EDITOR.collidepoint(self.mouse):
+        elif (event.type == pygame.MOUSEWHEEL and not self.minimized and self.tab == "oj"
+              and self.page == "submit" and EDITOR.collidepoint(self.mouse)):
             self.editor.wheel(event.y)
         elif self.minimized:                                # 視窗縮著：打字、滾輪都不會進 OJ
             return
@@ -1014,6 +1125,8 @@ class _OJ:
         if self.url is not None:
             x = URL_BAR.x + 24 + self.f32.size(self.url[:self.url_cur])[0] - self._url_scroll()
             r = pygame.Rect(x, URL_BAR.y, 4, URL_BAR.h)
+        elif self.tab == "new":
+            return
         elif self.page == "login":
             box = USER_BOX if self.focus == "user" else PASS_BOX
             r = pygame.Rect(box.x + 16 + self.f32.size(self._shown(self.focus))[0], box.y, 4, box.h)
@@ -1040,8 +1153,11 @@ class _OJ:
         page = self.surf
         page.fill(PAGE_BG)
         self._draw_chrome(page)
-        self._draw_nav(page)
-        getattr(self, f"_draw_{self.page}")(page)
+        if self.tab == "new":
+            self._draw_newtab(page)
+        else:
+            self._draw_nav(page)
+            getattr(self, f"_draw_{self.page}")(page)
         if self.toast:
             self._draw_toast(page)
         self._draw_ta(page)
@@ -1168,16 +1284,33 @@ class _OJ:
             target.blit(txt, txt.get_rect(midbottom=(SCREEN_W // 2 + random.randint(-amp, amp) // 3,
                                                      SCREEN_H - 60)))
 
+    def _draw_tab(self, target, rect, title, active):
+        hov = self.note is None and rect.collidepoint(self.mouse)
+        color = (250, 250, 252) if active else (236, 238, 242) if hov else CHROME_BG
+        pygame.draw.rect(target, color, rect, border_top_left_radius=10, border_top_right_radius=10)
+        x = rect.x + 14
+        if title == "NTHU Online Judge":
+            icon = pygame.Rect(x, rect.y + 9, 22, 22)
+            pygame.draw.rect(target, NAV_BG, icon, border_radius=4)
+            target.blit(self.f16.render("OJ", FONT_ANTIALIAS, (255, 255, 255)), (icon.x + 3, icon.y + 3))
+            x = icon.right + 14
+        target.blit(self.f32.render(title, FONT_ANTIALIAS, DARK if active else MUTED), (x, rect.y + 4))
+        cr = self._close_rect(rect)
+        if self.note is None and cr.collidepoint(self.mouse):
+            pygame.draw.rect(target, (205, 208, 214), cr, border_radius=6)
+        target.blit(self.f32.render("×", FONT_ANTIALIAS, MUTED), (rect.right - 36, rect.y + 4))
+
     def _draw_chrome(self, target):
         pygame.draw.rect(target, CHROME_BG, (0, 0, WIN_W, CHROME_H))
-        pygame.draw.rect(target, (250, 250, 252), TAB, border_top_left_radius=10, border_top_right_radius=10)
         pygame.draw.rect(target, (250, 250, 252), (0, 48, WIN_W, CHROME_H - 48))
-        icon = pygame.Rect(TAB.x + 14, TAB.y + 9, 22, 22)
-        pygame.draw.rect(target, NAV_BG, icon, border_radius=4)
-        target.blit(self.f16.render("OJ", FONT_ANTIALIAS, (255, 255, 255)), (icon.x + 3, icon.y + 3))
-        target.blit(self.f32.render("NTHU Online Judge", FONT_ANTIALIAS, DARK), (icon.right + 14, TAB.y + 4))
-        target.blit(self.f32.render("×", FONT_ANTIALIAS, MUTED), (TAB.right - 36, TAB.y + 4))
-        target.blit(self.f32.render("+", FONT_ANTIALIAS, MUTED), (TAB.right + 20, TAB.y + 4))
+        self._draw_tab(target, TAB, "NTHU Online Judge", self.tab == "oj")
+        if self.newtab:
+            self._draw_tab(target, NEW_TAB, NEWTAB_TITLE, self.tab == "new")
+        plus = self._plus_rect()
+        if self.note is None and plus.collidepoint(self.mouse):
+            pygame.draw.rect(target, (205, 208, 214), plus, border_radius=8)
+        p = self.f32.render("+", FONT_ANTIALIAS, DARK if plus.collidepoint(self.mouse) else MUTED)
+        target.blit(p, p.get_rect(center=plus.center))
         for i, b in enumerate(WIN_BTNS):                     # － □ ×
             if b.collidepoint(self.mouse) and self.note is None:
                 pygame.draw.rect(target, (232, 17, 35) if i == 2 else (205, 208, 214), b, border_radius=4)
@@ -1193,6 +1326,9 @@ class _OJ:
         if self.url is not None:
             self._draw_url_input(target)
             return
+        if self.tab == "new":
+            target.blit(self.f32.render(NEWTAB_PLACEHOLDER, FONT_ANTIALIAS, MUTED), (URL_BAR.x + 24, URL_BAR.y + 2))
+            return
         path = self._page_url().split(OJ_HOST + "/", 1)[1]
         x, y = URL_BAR.x + 24, URL_BAR.y + 2
         host = self.f32.render(OJ_HOST, FONT_ANTIALIAS, DARK)
@@ -1201,6 +1337,33 @@ class _OJ:
         target.blit(host, (x, y))
         x += host.get_width()
         target.blit(self.f32.render("/" + path, FONT_ANTIALIAS, MUTED), (x, y))
+
+    def _draw_newtab(self, target):
+        """新分頁：中間一個搜尋框（內容跟網址列同步）；送出過的一般文字顯示「考場網路已封鎖」。"""
+        pygame.draw.rect(target, (255, 255, 255), (0, CHROME_H, WIN_W, WIN_H - CHROME_H))
+        logo = self.f48.render("Search", FONT_ANTIALIAS, (120, 130, 150))
+        target.blit(logo, logo.get_rect(midbottom=(WIN_W // 2, SEARCH_BOX.y - 40)))
+        focused = self.url is not None
+        pygame.draw.rect(target, (255, 255, 255), SEARCH_BOX, border_radius=33)
+        pygame.draw.rect(target, (102, 175, 233) if focused else BORDER, SEARCH_BOX, 3, border_radius=33)
+        text = self.url or ""
+        prev_clip = target.get_clip()
+        target.set_clip(SEARCH_BOX.inflate(-60, 0))
+        x = SEARCH_BOX.x + 36 - max(0, self.f32.size(text[:self.url_cur])[0] - (SEARCH_BOX.w - 90))
+        y = SEARCH_BOX.centery - self.f32.get_height() // 2
+        if text:
+            target.blit(self.f32.render(text, FONT_ANTIALIAS, DARK), (x, y))
+        else:
+            target.blit(self.f32.render(NEWTAB_PLACEHOLDER, FONT_ANTIALIAS, MUTED), (SEARCH_BOX.x + 36, y))
+        if focused and self.blink < 550:
+            cx = x + self.f32.size(text[:self.url_cur])[0]
+            pygame.draw.line(target, DARK, (cx, y + 2), (cx, y + self.f32.get_height() - 2), 2)
+        target.set_clip(prev_clip)
+        if self.blocked:
+            big = self.f48.render(NEWTAB_BLOCKED[0], FONT_ANTIALIAS, NA_FG)
+            target.blit(big, big.get_rect(midtop=(WIN_W // 2, SEARCH_BOX.bottom + 60)))
+            small = self.f32.render(f"{NEWTAB_BLOCKED[1]}：{self.blocked[:40]}", FONT_ANTIALIAS, MUTED)
+            target.blit(small, small.get_rect(midtop=(WIN_W // 2, SEARCH_BOX.bottom + 130)))
 
     def _draw_url_input(self, target):
         pygame.draw.rect(target, (255, 255, 255), URL_BAR, border_radius=18)
