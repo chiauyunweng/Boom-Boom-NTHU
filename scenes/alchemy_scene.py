@@ -797,13 +797,11 @@ def run_alchemy(items=None, time_left_sec=None, skip_matching=False):
                     else:
                         returning = [dragging, mouse[0] - drag_offset[0], mouse[1] - drag_offset[1]]
                         if i is not None and tiles[i].item != dragging:       # 放到別種物品的剪影上
-                            # 第一次放錯會觸動警報：成就「又炎上了？」
-                            sfx.play("alarm" if achievements.unlock("alchemy_fire") else "buzz")
-                            if dragging == "漁父的包包":
+                            sfx.play("buzz")
+                            if dragging == "漁父的包包":                # 包包放錯（第一次起每次）：隨機一句漁夫語音
                                 wrong_bag_count += 1
-                                if wrong_bag_count >= 2:
-                                    sfx.play_random_fisherman_sound(
-                                        f"化學館第 {wrong_bag_count} 次放錯「{dragging}」")
+                                sfx.play_random_fisherman_sound(
+                                    f"化學館第 {wrong_bag_count} 次放錯「{dragging}」")
                         else:
                             sfx.play("cancel")
                     dragging = None
