@@ -29,7 +29,7 @@ from collections import Counter
 import pygame
 
 import achievements
-from scenes import music, sfx
+from scenes import music, settings, sfx
 from scenes.campus_map import draw_map_button, map_button_rect
 from scenes.klotski import COLS, DIRS, EXIT_ROW, LEVELS, ROWS, TARGET, Board, Solver, pick_level
 from scenes.dialogue_scene import (
@@ -57,9 +57,11 @@ MANUAL_TEXT = (
     "※ 裝置啟動後限時三分鐘，逾時將通報駐警隊。"
 )
 MANUAL_RECT = pygame.Rect(0, 0, 1100, 720)
-MANUAL_RECT.center = (SCREEN_W // 2, SCREEN_H // 2)
+MANUAL_RECT.center = (SCREEN_W // 2, SCREEN_H // 2)    # 最小尺寸；內文較長（英文）時往下長高
+MANUAL_HINT_GAP = 60           # 內文最後一行和底部「點擊關閉」提示之間至少留多少
 PAPER_COLOR = (245, 235, 210)
 INK_COLOR = (60, 40, 30)
+PAPER_EDGE_COLOR = (205, 185, 150)   # 說明書底部提示上方的分隔線
 
 # 物品名稱 → assets/obj 底下的圖檔
 ITEM_IMAGES = {
@@ -319,7 +321,17 @@ def _draw_manual(target, title_font, font):
     shade = pygame.Surface((SCREEN_W, SCREEN_H), pygame.SRCALPHA)
     shade.fill((0, 0, 0, 170))
     target.blit(shade, (0, 0))
-    r = MANUAL_RECT
+    # 先排好內文，再依內文長度決定說明書高度：關閉提示固定在內文下方、紙張最底部的留白（中英文都不會疊到）
+    lines = _wrap(MANUAL_TEXT, font, MANUAL_RECT.width - 160)
+    hint = font.render("點擊任意處或按空白鍵關閉", FONT_ANTIALIAS, (130, 110, 90))
+    step = font.get_linesize() + 14
+    def height(step):
+        return 165 + len(lines) * step + MANUAL_HINT_GAP + hint.get_height() + 36
+    while height(step) > SCREEN_H - 40 and step > font.get_linesize():
+        step -= 2                                         # 太長就先縮行距
+    r = MANUAL_RECT.copy()
+    r.height = max(MANUAL_RECT.height, height(step))
+    r.center = (SCREEN_W // 2, SCREEN_H // 2)
     pygame.draw.rect(target, PAPER_COLOR, r, border_radius=12)
     pygame.draw.rect(target, INK_COLOR, r, 6, border_radius=12)
 
@@ -328,12 +340,13 @@ def _draw_manual(target, title_font, font):
     pygame.draw.line(target, INK_COLOR, (r.left + 80, r.top + 125), (r.right - 80, r.top + 125), 3)
 
     y = r.top + 165
-    for ln in _wrap(MANUAL_TEXT, font, r.width - 160):
+    for ln in lines:
         if ln:
             target.blit(font.render(ln, FONT_ANTIALIAS, INK_COLOR), (r.left + 80, y))
-        y += font.get_linesize() + 14
+        y += step
 
-    hint = font.render("點擊任意處或按空白鍵關閉", FONT_ANTIALIAS, (130, 110, 90))
+    pygame.draw.line(target, PAPER_EDGE_COLOR, (r.left + 80, r.bottom - hint.get_height() - 58),
+                     (r.right - 80, r.bottom - hint.get_height() - 58), 2)
     target.blit(hint, hint.get_rect(midbottom=(r.centerx, r.bottom - 30)))
 
 
@@ -656,7 +669,7 @@ def run_alchemy(items=None, time_left_sec=None, skip_matching=False):
             t.filled = True
     plan["filled"] = [i for i, t in enumerate(tiles) if t.filled]
 
-    remaining_ms = (TIME_LIMIT_SEC if time_left_sec is None else time_left_sec) * 1000
+    remaining_ms = (settings.diff("alchemy_time_sec") if time_left_sec is None else time_left_sec) * 1000   # 難度：settings.DIFFICULTY
     unlocked = all(t.filled for t in tiles)   # False：第一階段（配對）；True：第二階段（華容道）
     dragging = None             # 第一階段：正在拖曳的物品名稱
     drag_offset = (0, 0)

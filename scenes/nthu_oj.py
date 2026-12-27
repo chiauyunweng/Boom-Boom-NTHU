@@ -37,7 +37,7 @@ import re
 import pygame
 
 import achievements
-from scenes import music, sfx
+from scenes import music, settings, sfx
 from scenes import oj_judge
 from scenes.alchemy_scene import _panel
 from scenes.dialogue_scene import (
@@ -474,6 +474,11 @@ def _build_desktop(font):
 
 
 def _wrap_icon_label(text, font, max_w):
+    from scenes.i18n import CJK, tr
+    text = tr(text)
+    if not CJK.search(text):
+        from scenes.dialogue_scene import _wrap_english
+        return _wrap_english(text, font, max_w)
     lines, cur = [], ""
     for ch in text:
         if cur and font.size(cur + ch)[0] > max_w:
@@ -555,14 +560,15 @@ class _OJ:
             "contest": TARGET_CONTEST, "pid": self.pid, "title": self.problem["title"],
             "deadline": TARGET_DEADLINE, "target": True}]
         random.shuffle(self.rows)
-        self.editor = _Editor(self.problem["buggy_code"], self.f32)
+        self.editor = _Editor(oj_judge.starter_code(self.problem), self.f32)
         self.hint_level = 0                 # 已解鎖幾階段 TA 提示
         self.hint_ms = 0                    # 氣泡剩餘顯示時間
         self.wrong = 0                      # 送出但沒 All Accepted 的次數
         self.note = None                    # 開著時是 _NoteView
         self.vmouse = (0, 0)                # 滑鼠：1920x1080 虛擬座標
         self.mouse = (-1, -1)               # 滑鼠：視窗內座標（不在視窗上時落在視窗外）
-        self.remaining_ms = COMPUTER_SEC * 1000
+        self.total_sec = settings.diff("oj_time_sec")        # 難度：settings.DIFFICULTY（COMPUTER_SEC 是 normal 的值）
+        self.remaining_ms = self.total_sec * 1000
         self.tick = {}
         self.blink = 0
         self.judging = None                 # {"row": dict, "ms": int, "job": oj_judge.Job}
@@ -848,7 +854,7 @@ class _OJ:
         """時間到或送錯次數夠了就解鎖下一階段提示（一次一階段，每階段只觸發一次）。"""
         if self.hint_level >= len(HINT_AT_SEC) or self.ac_hold is not None:
             return
-        due = self.remaining_ms <= HINT_AT_SEC[self.hint_level] * 1000
+        due = self.remaining_ms <= HINT_AT_SEC[self.hint_level] * 1000 * self.total_sec / COMPUTER_SEC   # 提示時間點跟著總時間等比例縮放
         early = self.wrong >= HINT_EARLY_EVERY * (self.hint_level + 1)
         if due or early:
             self.hint_level += 1
@@ -860,7 +866,7 @@ class _OJ:
 
     def _stage_ms(self):
         """進入 OJ 階段後經過的毫秒數（每次進關都重新建立 _OJ，所以重試會歸零）。"""
-        return COMPUTER_SEC * 1000 - self.remaining_ms
+        return self.total_sec * 1000 - self.remaining_ms
 
     # ---------- 拖曳與 Jump Scare ----------
     def _move_win(self):
@@ -958,7 +964,7 @@ class _OJ:
             elif SUBMIT_BTN.collidepoint(pos):
                 self._submit()
             elif RESET_BTN.collidepoint(pos):
-                self.editor.set_text(self.problem["buggy_code"])
+                self.editor.set_text(oj_judge.starter_code(self.problem))
                 sfx.play("cancel")
                 self._say("已還原成預設程式", "info", 1500)
             elif LANG_BOX.collidepoint(pos):
@@ -1581,4 +1587,6 @@ class _OJ:
         if self.minimized:
             hint = MIN_HINT
         t = self.f32.render(hint, FONT_ANTIALIAS, (220, 220, 220))
-        target.blit(t, t.get_rect(center=(HUD.centerx + 120, HUD.centery)))
+        r = t.get_rect(center=(HUD.centerx + 120, HUD.centery))
+        r.left = max(r.left, task.right + 24)                  # 英文提示較長：不要蓋到工作列按鈕
+        target.blit(t, r)

@@ -33,7 +33,7 @@ from pathlib import Path
 import pygame
 
 import achievements
-from scenes import music, sfx
+from scenes import music, settings, sfx
 from scenes.dialogue_scene import (
     FONT_ANTIALIAS, SCREEN_H, SCREEN_W, _make_font, _present, get_virtual_screen, handle_window_event,
     play_dialogue, screen_to_virtual,
@@ -568,7 +568,7 @@ def run_rhythm():
     song = _load_song()
     mouse = (0, 0)
     won = False
-    difficulty = "normal"
+    difficulty = settings.diff("rhythm_default")    # 難度：預設選全域難度對應的譜面
     choosing = True
     try:
         while True:

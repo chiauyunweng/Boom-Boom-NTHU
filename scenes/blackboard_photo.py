@@ -22,7 +22,7 @@ from pathlib import Path
 import pygame
 
 import achievements
-from scenes import sfx
+from scenes import settings, sfx
 from scenes.dialogue_scene import (
     SCREEN_H, SCREEN_W, _find_font, _make_font, _present, _wrap, get_virtual_screen, handle_window_event,
     play_dialogue, screen_to_virtual,
@@ -178,7 +178,7 @@ class Selfie:
         self.state = "intro"            # intro / play / won（等一下才出卡片）/ card_won / card_lost
         self.words = [_chalk(t, i) for i, t in enumerate(WORDS)]
         self.shots = [None] * len(WORDS)
-        self.left = SECONDS
+        self.left = settings.diff("selfie_sec")     # 難度：settings.DIFFICULTY（SECONDS 是 normal 的值）
         self.clock_t = 0.0
         self.say = TEXT["play"]
         self.flash = 0.0
@@ -195,7 +195,7 @@ class Selfie:
         self.words = [_chalk(t, i) for i, t in enumerate(WORDS)]
         self._bake()
         self.shots = [None] * len(WORDS)
-        self.left = SECONDS
+        self.left = settings.diff("selfie_sec")     # 難度：settings.DIFFICULTY（SECONDS 是 normal 的值）
         self.home()
         self.say = TEXT["play"]
         self.state = "play"

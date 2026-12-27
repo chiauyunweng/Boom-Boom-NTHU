@@ -33,7 +33,7 @@ import sys
 
 import pygame
 
-from scenes import sfx
+from scenes import settings, sfx
 from scenes.dialogue_scene import (
     ASSET_DIR, FONT_ANTIALIAS, SCREEN_H, SCREEN_W, SPEAKER_COLOR, TEXT_COLOR,
     _make_font, _present, _resolve_dialogue, _wrap,
@@ -191,6 +191,11 @@ class FishingGame:
         self.arc = _arc_height(self.bar)
         self.line_x = self.bar_rect.centerx - self.line_img.get_width() // 2   # 線中心與判定條中心共用 x
         self.line_h = self.line_img.get_height()
+        scale = settings.diff("fishing_range_scale")          # 難度：settings.DIFFICULTY
+        if scale != 1:
+            self.range_img = pygame.transform.smoothscale(
+                self.range_img, (self.range_img.get_width(), max(8, int(self.range_img.get_height() * scale))))
+        self.line_speed = settings.diff("fishing_line_speed")   # LINE_SPEED 是 normal 的值
         self.range_h = self.range_img.get_height()
 
         # --- 物品 ---
@@ -256,7 +261,7 @@ class FishingGame:
         self.state = READY
 
     def _move_line(self, dt):
-        self.line_y += self.direction * LINE_SPEED * dt
+        self.line_y += self.direction * self.line_speed * dt
         top, bottom = self.bar_rect.top, self.bar_rect.bottom - self.line_h
         if self.line_y <= top:
             self.line_y, self.direction = top, 1

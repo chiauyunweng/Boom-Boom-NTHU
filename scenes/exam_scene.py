@@ -23,7 +23,7 @@ import sys
 
 import pygame
 
-from scenes import music, sfx
+from scenes import music, settings, sfx
 from scenes.alchemy_scene import _panel
 from scenes.eight_queens import generate_rooms, nearest_conflict
 from scenes.euler_map import run_euler_map
@@ -390,6 +390,8 @@ def _wrap_words(text, font, max_w):
     """換行時盡量不把英文、程式碼（連續的非空白 ASCII 字元）從中間切開；中文照字換行。
     單一個英文字比整行還寬時才退回逐字切。"""
     import re
+    from scenes.i18n import tr
+    text = tr(text)
     lines, cur = [], ""
     for tok in re.findall(r"[!-~]+|\s|.", text):
         if cur and font.size(cur + tok)[0] > max_w:
@@ -474,7 +476,8 @@ def run_find_room():
     left = (SCREEN_W - total) // 2
     doors = [pygame.Rect(left + i * (door_w + gap), 250, door_w, DOOR_H) for i in range(3)]
 
-    remaining_ms = FIND_ROOM_SEC * 1000
+    remaining_ms = settings.diff("find_room_sec") * 1000      # 難度：settings.DIFFICULTY（FIND_ROOM_SEC 是 normal 的值）
+    penalty_sec = settings.diff("seat_penalty_sec")
     rooms = generate_rooms()              # 每次進入（含失敗重來）都重新產生三間教室，由左至右對應三扇門
     open_room = None
     rules_open = False
@@ -554,9 +557,9 @@ def run_find_room():
                         flash = {"room": open_room, "seat": seat, "other": hit[0], "ms": CONFLICT_FLASH_MS}
                     toast = WRONG_SEAT_TEXT
                     toast_ms = 1800
-                    if SEAT_PENALTY_SEC:
-                        remaining_ms -= SEAT_PENALTY_SEC * 1000
-                        toast += f"（-{SEAT_PENALTY_SEC} 秒）"
+                    if penalty_sec:
+                        remaining_ms -= penalty_sec * 1000
+                        toast += f"（-{penalty_sec} 秒）"
 
         target = frame.begin()
         target.blit(bg, (0, 0))
