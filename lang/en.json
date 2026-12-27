@@ -230,7 +230,7 @@
   "第 5 行改成「(h - k) % 24」！": "Change line 5 to \"(h - k) % 24\"!",
   "煉製炸彈": "Bomb Synthesis",
   "實驗裝置使用說明書": "Lab Device Instruction Manual",
-  "一、填裝材料\n將物品拖曳到裝置上形狀相符的剪影中。\n同一種材料可能需要填裝好幾格。\n\n二、取出核心\n全部填裝完成後，裝置會解除鎖定。\n拖曳方塊滑向空格，替「氫化鋁鋰」清出一條路，\n再把它從右側的出口推出去。\n\n※ 裝置啟動後限時三分鐘，逾時將通報駐警隊。": "1. Load the materials\nDrag each item onto the matching silhouette on the device.\nThe same material may need to fill several slots.\n\n2. Extract the core\nOnce everything is loaded, the device unlocks.\nSlide the blocks into empty spaces to clear a path,\nthen push the \"LiAlH4\" out through the exit on the right.\n\n* Once started, the device has a 3-minute limit. Overtime alerts campus security.",
+  "一、填裝材料\n將物品拖曳到裝置上形狀相符的剪影中。\n同一種材料可能需要填裝好幾格。\n\n二、取出核心\n全部填裝完成後，裝置會解除鎖定。\n拖曳方塊滑向空格，替「氫化鋁鋰」清出一條路，\n再把它從右側的出口推出去。\n橫的方塊只能左右移動，直的方塊只能上下移動。\n\n※ 裝置啟動後限時三分鐘，逾時將通報駐警隊。": "1. Load the materials\nDrag each item onto the matching silhouette on the device.\nThe same material may need to fill several slots.\n\n2. Extract the core\nOnce everything is loaded, the device unlocks.\nSlide the blocks into empty spaces to clear a path,\nthen push the \"LiAlH4\" out through the exit on the right.\nHorizontal blocks can only move left/right; vertical blocks can only move up/down.\n\n* Once started, the device has a 3-minute limit. Overtime alerts campus security.",
   "填裝完成，裝置已解鎖！": "Loading complete. The device is unlocked!",
   "回成功湖釣魚": "Fish at Cheng Kung Lake",
   "材料不夠？": "Not enough materials?",
