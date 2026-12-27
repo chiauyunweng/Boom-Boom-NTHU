@@ -425,6 +425,8 @@ DESKTOP_POPUPS = {           # 點桌面圖示跳出的小視窗內容
     "新增資料夾 (2)": ["這個資料夾是空的。"],
 }
 TASK_BTN = pygame.Rect(NOTE_BTN.right + 24, NOTE_BTN.y, 300, NOTE_BTN.h)   # 工作列上的 OJ 視窗按鈕：最小化／叫回視窗
+TASK_LABEL = "NTHU Online Judge"
+TASK_ICON_X, TASK_ICON_W, TASK_ICON_GAP, TASK_PAD_R = 16, 22, 12, 22    # 寬度＝圖示＋文字實際寬度＋左右留白（字型載入後算）
 MIN_MS = 280                  # 最小化／還原的縮放動畫長度
 MIN_HINT = "OJ 視窗縮小了：點工作列的「NTHU Online Judge」叫回來"
 TRASH_ICON = "資源回收筒"
@@ -453,6 +455,7 @@ def _icon_hit_rects():
 
 
 ICON_RECTS = _icon_hit_rects()
+ICON_LABEL_W, ICON_LABEL_LH = 128, 20      # 桌面圖示名稱：每行最寬多少、行高
 
 
 def _build_desktop(font):
@@ -464,28 +467,40 @@ def _build_desktop(font):
         icon = pygame.Rect(x + 18, y, 56, 64)
         pygame.draw.rect(bg, color, icon, border_radius=6)
         pygame.draw.rect(bg, (255, 255, 255), icon, 2, border_radius=6)
-        for k, line in enumerate(_wrap_icon_label(name, font, 116)):
-            t = font.render(line, FONT_ANTIALIAS, (255, 255, 255))
-            sh = font.render(line, FONT_ANTIALIAS, (0, 0, 0))
-            r = t.get_rect(midtop=(icon.centerx, icon.bottom + 8 + k * 18))
+        for k, line in enumerate(_wrap_icon_label(name, font, ICON_LABEL_W)):
+            t = pygame.font.Font.render(font, line, FONT_ANTIALIAS, (255, 255, 255))
+            sh = pygame.font.Font.render(font, line, FONT_ANTIALIAS, (0, 0, 0))
+            r = t.get_rect(midtop=(icon.centerx, icon.bottom + 8 + k * ICON_LABEL_LH))
             bg.blit(sh, r.move(1, 1))
             bg.blit(t, r)
     return bg
 
 
 def _wrap_icon_label(text, font, max_w):
-    from scenes.i18n import CJK, tr
+    """檔名換行：盡量在空白、底線、句點後面斷（像 Windows 桌面），一段還是太長才逐字斷。"""
+    import re
+    from scenes.i18n import tr
     text = tr(text)
-    if not CJK.search(text):
-        from scenes.dialogue_scene import _wrap_english
-        return _wrap_english(text, font, max_w)
+    size = lambda s: pygame.font.Font.size(font, s)[0]      # 已經翻譯過，量原字
+    tokens = re.findall(r"[^ _.]+[ _.]*|[ _.]+", text)       # 每段帶著後面的分隔符號
     lines, cur = [], ""
-    for ch in text:
-        if cur and font.size(cur + ch)[0] > max_w:
-            lines.append(cur)
+    for tok in tokens:
+        if size(cur + tok.rstrip()) <= max_w:
+            cur += tok
+            continue
+        if cur:
+            lines.append(cur.rstrip())
             cur = ""
-        cur += ch
-    return lines + [cur] if cur else lines
+        while size(tok.rstrip()) > max_w:                    # 單一段就超過：逐字斷
+            k = len(tok)
+            while k > 1 and size(tok[:k]) > max_w:
+                k -= 1
+            lines.append(tok[:k])
+            tok = tok[k:]
+        cur = tok
+    if cur.strip():
+        lines.append(cur.rstrip())
+    return lines
 
 
 _scare_cache = {}
@@ -529,6 +544,7 @@ class _OJ:
         self.clock = pygame.time.Clock()
         self.f32, self.f48 = _make_font(32), _make_font(48)
         self.f16 = _make_font(16)
+        TASK_BTN.width = TASK_ICON_X + TASK_ICON_W + TASK_ICON_GAP + self.f32.size(TASK_LABEL)[0] + TASK_PAD_R
         self.win = pygame.Rect(WIN_POS, (WIN_W, WIN_H))   # OJ 視窗在桌面上的位置（可拖曳）
         self.surf = pygame.Surface((WIN_W, WIN_H)).convert()   # 視窗內容先畫在這裡，再貼到桌面
         self.shadow = pygame.Surface((WIN_W + 24, WIN_H + 24), pygame.SRCALPHA)
@@ -1437,11 +1453,13 @@ class _OJ:
                 x = box.x + 16 + self.f32.size(shown)[0] + 2
                 pygame.draw.rect(target, DARK, (x, box.y + 12, 3, box.h - 24))
         self._button(target, LOGIN_BTN, "Submit")
+        from scenes.dialogue_scene import render_fit        # 英文較長：不要超出白色卡片
         if self.login_error:
-            t = self.f32.render(self.login_error, FONT_ANTIALIAS, NA_FG)
-            target.blit(t, (LOGIN_BTN.right + 30, LOGIN_BTN.y + 15))
-        t = self.f32.render("Tab 切換欄位，Enter 送出", FONT_ANTIALIAS, MUTED)
-        target.blit(t, (p.x + 270, p.bottom - 60))
+            t = render_fit(self.login_error, 32, NA_FG, p.right - 30 - (LOGIN_BTN.right + 30), max_lines=2,
+                           max_h=LOGIN_BTN.h + 20, align="left")
+            target.blit(t, t.get_rect(midleft=(LOGIN_BTN.right + 30, LOGIN_BTN.centery)))
+        t = render_fit("Tab 切換欄位，Enter 送出", 32, MUTED, p.w - 60, max_lines=1)
+        target.blit(t, t.get_rect(midtop=(p.centerx, p.bottom - 60)))
 
     def _contest_row_rect(self, i):
         return pygame.Rect(TABLE_X, CONTEST_TOP + ROW_H * (i + 1), TABLE_W, ROW_H)
@@ -1568,11 +1586,11 @@ class _OJ:
                              (task.centerx + 24, task.bottom - 3), 3)
         else:
             pygame.draw.line(target, (120, 170, 255), (task.x + 16, task.bottom - 3), (task.right - 16, task.bottom - 3), 3)
-        icon = pygame.Rect(task.x + 16, task.centery - 11, 22, 22)
+        icon = pygame.Rect(task.x + TASK_ICON_X, task.centery - TASK_ICON_W // 2, TASK_ICON_W, TASK_ICON_W)
         pygame.draw.rect(target, NAV_BG, icon, border_radius=4)
         target.blit(self.f16.render("OJ", FONT_ANTIALIAS, (255, 255, 255)), (icon.x + 3, icon.y + 3))
-        target.blit(self.f32.render("NTHU Online Judge", FONT_ANTIALIAS, (220, 220, 220)),
-                    (icon.right + 12, task.centery - 16))
+        label = self.f32.render(TASK_LABEL, FONT_ANTIALIAS, (220, 220, 220))
+        target.blit(label, label.get_rect(midleft=(icon.right + TASK_ICON_GAP, task.centery)))
         h = NOTE_BTN.collidepoint(self.vmouse) and self.note is None
         _panel(target, NOTE_BTN, (245, 232, 196, 245), (255, 230, 150) if h else (60, 40, 30), 4, 12)
         t = self.f32.render("查看紙條", FONT_ANTIALIAS, (60, 40, 30))
@@ -1586,7 +1604,10 @@ class _OJ:
         }[self.page]
         if self.minimized:
             hint = MIN_HINT
-        t = self.f32.render(hint, FONT_ANTIALIAS, (220, 220, 220))
+        from scenes.dialogue_scene import render_fit
+        left, right = task.right + 24, HUD.right - 24          # 提示只能放在工作列按鈕右邊、畫面右緣之內
+        t = render_fit(hint, 32, (220, 220, 220), right - left, max_lines=1)
         r = t.get_rect(center=(HUD.centerx + 120, HUD.centery))
-        r.left = max(r.left, task.right + 24)                  # 英文提示較長：不要蓋到工作列按鈕
+        r.left = max(r.left, left)
+        r.right = min(r.right, right)
         target.blit(t, r)
