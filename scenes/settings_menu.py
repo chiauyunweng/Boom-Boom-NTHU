@@ -1,8 +1,10 @@
-"""左上角齒輪「設定」：語言（中文 / English）與難度（Normal / Hard）。
+"""左上角齒輪「設定」：語言（中文 / English）、還原所有遊戲進度、難度（Normal / Hard）。
 
 和音量鈕、劇情進度、回到標題一樣由 dialogue_scene._present / handle_window_event 呼叫，
 標題畫面與遊戲中都能打開（標題畫面的「設定」按鈕也是打開這個面板）。
 語言切換立刻生效（之後畫出來的文字都會換）；難度在下一次進入關卡時生效。
+「還原所有遊戲進度」要再按一次「確定」才會執行：清掉成就、劇情進度、存檔、紙地圖記號、聽過的漁夫語音，
+然後回到標題畫面（面板留著顯示「已還原所有遊戲進度」）。
 """
 import pygame
 
@@ -11,7 +13,11 @@ from scenes import home, progress, settings, sfx, volume
 # ---------------- 可調整設定 ----------------
 ICON_GAME = pygame.Rect(276, 24, 72, 72)      # 遊戲中：在「回到標題」右邊
 ICON_TITLE = pygame.Rect(192, 24, 72, 72)     # 標題畫面沒有「回到標題」，往左補位
-POPUP_RECT = pygame.Rect(24, 108, 860, 350)
+POPUP_RECT = pygame.Rect(24, 108, 860, 446)
+ROW_Y0, ROW_STEP = 104, 96                    # 第一列（語言）距面板頂端多遠、每列間距
+RESET_ROW = 1                                 # 「還原所有遊戲進度」在第幾列（語言下面）
+RESET_MSG_MS = 3000                           # 還原後成功訊息顯示多久
+DANGER_FILL = (120, 30, 30, 240)
 
 BG = (0, 0, 0, 170)
 PANEL_BG = (10, 10, 25, 235)
@@ -28,9 +34,15 @@ ROWS = [
     ("lang", "語言 Language", [("zh", "中文"), ("en", "English")]),
     ("difficulty", "難度", [("normal", "Normal"), ("hard", "Hard")]),
 ]
+RESET_LABEL = "遊戲進度"
+RESET_TEXT = "還原所有遊戲進度"
+RESET_ASK = "確定要清除所有成就與劇情進度嗎？"
+RESET_DONE = "已還原所有遊戲進度"
 
 _open = False
 _hover = None
+_confirm_reset = False
+_reset_msg_until = 0
 _fonts = {}
 
 
@@ -51,8 +63,9 @@ def open_panel():
 
 
 def close():
-    global _open
+    global _open, _confirm_reset
     _open = False
+    _confirm_reset = False
 
 
 def _font(size):
@@ -62,14 +75,41 @@ def _font(size):
     return _fonts[size]
 
 
+def _row_y(r):
+    """第 r 個選項列（ROWS 的索引）的 y；還原列插在 RESET_ROW。"""
+    slot = r + (1 if r >= RESET_ROW else 0)
+    return POPUP_RECT.top + ROW_Y0 + slot * ROW_STEP
+
+
 def _option_rects():
     """[(key, value, rect)]"""
     out = []
     for r, (key, _label, opts) in enumerate(ROWS):
-        y = POPUP_RECT.top + 104 + r * 96
+        y = _row_y(r)
         for i, (value, _text) in enumerate(opts):
             out.append((key, value, pygame.Rect(POPUP_RECT.left + 330 + i * 250, y, 230, 64)))
     return out
+
+
+def _reset_rects():
+    """還原列的按鈕：{"reset": 一顆長按鈕} 或確認中 {"reset_ok", "reset_cancel"}。"""
+    y = POPUP_RECT.top + ROW_Y0 + RESET_ROW * ROW_STEP
+    if _confirm_reset:
+        return {"reset_ok": pygame.Rect(POPUP_RECT.left + 330, y, 230, 64),
+                "reset_cancel": pygame.Rect(POPUP_RECT.left + 580, y, 230, 64)}
+    return {"reset": pygame.Rect(POPUP_RECT.left + 330, y, 480, 64)}
+
+
+def reset_all_progress():
+    """清除所有成就與劇情進度（存檔檔一起覆寫／刪除），並重設記憶體裡的狀態。"""
+    import achievements
+    from scenes import alchemy_scene, euler_map, savegame
+    achievements.reset_all()
+    savegame.reset_all()
+    euler_map.clear_marks()                   # 紙地圖上畫過的記號、試過的地點
+    sfx.reset_fisherman_heard()               # 聽過的漁夫語音
+    alchemy_scene.new_plan()                  # 華容道盤面與已放上的物品
+    progress.set_current(None, on_title=True)
 
 
 def _current(key):
@@ -78,7 +118,7 @@ def _current(key):
 
 def handle_event(event, vpos):
     """點到設定 UI 就吃掉事件、回傳 True。"""
-    global _open, _hover
+    global _open, _hover, _confirm_reset
     icon = icon_rect()
     if event.type == pygame.MOUSEMOTION:
         _hover = None
@@ -88,8 +128,15 @@ def handle_event(event, vpos):
             for key, value, r in _option_rects():
                 if r.collidepoint(vpos):
                     _hover = (key, value)
+            for key, r in _reset_rects().items():
+                if r.collidepoint(vpos):
+                    _hover = key
         return False
     if event.type == pygame.KEYDOWN and _open and event.key == pygame.K_ESCAPE:
+        if _confirm_reset:
+            _confirm_reset = False
+            sfx.play("cancel")
+            return True
         close()
         sfx.play("cancel")
         return True
@@ -116,6 +163,10 @@ def handle_event(event, vpos):
     if not in_popup:
         close()
         return True
+    for key, r in _reset_rects().items():
+        if r.collidepoint(vpos):
+            _click_reset(key)
+            return True
     for key, value, r in _option_rects():
         if r.collidepoint(vpos):
             if _current(key) != value:
@@ -123,6 +174,22 @@ def handle_event(event, vpos):
                 sfx.play("success")
             return True
     return True
+
+
+def _click_reset(key):
+    global _confirm_reset, _reset_msg_until
+    if key == "reset":
+        _confirm_reset = True
+        sfx.play("advance")
+    elif key == "reset_cancel":
+        _confirm_reset = False
+        sfx.play("cancel")
+    else:
+        _confirm_reset = False
+        reset_all_progress()
+        _reset_msg_until = pygame.time.get_ticks() + RESET_MSG_MS
+        sfx.play("success")
+        raise progress.JumpTo("title")        # 回到標題：遊戲中的道具、章節狀態全部重來
 
 
 def _draw_icon(surf, icon):
@@ -151,10 +218,20 @@ def _draw_popup(surf):
     title = _font(48).render("設定", False, ACCENT)
     surf.blit(title, (POPUP_RECT.left + 30, POPUP_RECT.top + 20))
     rects = _option_rects()
-    for r, (key, label, _opts) in enumerate(ROWS):
-        y = POPUP_RECT.top + 104 + r * 96
-        lab = _font(32).render(label, False, TEXT)
+    from scenes.dialogue_scene import render_fit
+    labels = [(_row_y(r), label) for r, (_k, label, _o) in enumerate(ROWS)]
+    labels.append((POPUP_RECT.top + ROW_Y0 + RESET_ROW * ROW_STEP, RESET_LABEL))
+    for y, label in labels:
+        lab = render_fit(label, 32, TEXT, 280, max_lines=2, max_h=64, align="left")
         surf.blit(lab, lab.get_rect(midleft=(POPUP_RECT.left + 36, y + 32)))
+    for key, rect in _reset_rects().items():
+        hover = _hover == key
+        fill = (DANGER_FILL if key == "reset_ok" else HOVER_FILL) if hover else BTN_FILL
+        pygame.draw.rect(surf, fill, rect, border_radius=12)
+        pygame.draw.rect(surf, ACCENT if hover else BORDER, rect, 3, border_radius=12)
+        text = {"reset": RESET_TEXT, "reset_ok": "確定", "reset_cancel": "取消"}[key]
+        t = render_fit(text, 32, ACCENT if hover else TEXT, rect.width - 24, max_lines=1)
+        surf.blit(t, t.get_rect(center=rect.center))
     for key, value, rect in rects:
         on = _current(key) == value
         hover = _hover == (key, value)
@@ -162,9 +239,15 @@ def _draw_popup(surf):
         pygame.draw.rect(surf, fill, rect, border_radius=12)
         pygame.draw.rect(surf, ACCENT if on or hover else BORDER, rect, 3, border_radius=12)
         text = dict(dict((k, o) for k, _l, o in ROWS)[key])[value]
-        t = _font(32).render(("● " if on else "") + text, False, ACCENT if on else TEXT)
+        t = render_fit(("● " if on else "") + text, 32, ACCENT if on else TEXT, rect.width - 24, max_lines=1)
         surf.blit(t, t.get_rect(center=rect.center))
-    note = _font(32).render("難度在下一次進入關卡時生效", False, SUB)
+    if _confirm_reset:
+        msg, color = RESET_ASK, (255, 140, 140)
+    elif pygame.time.get_ticks() < _reset_msg_until:
+        msg, color = RESET_DONE, (150, 230, 150)
+    else:
+        msg, color = "難度在下一次進入關卡時生效", SUB
+    note = render_fit(msg, 32, color, POPUP_RECT.width - 72, max_lines=1)
     surf.blit(note, (POPUP_RECT.left + 36, POPUP_RECT.bottom - 56))
 
 

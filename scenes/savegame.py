@@ -98,6 +98,12 @@ def clear():
         print(f"[savegame] 刪除存檔失敗：{e}")
 
 
+def reset_all():
+    """還原所有遊戲進度：刪掉這一輪的存檔與永久紀錄（劇情進度面板會回到全部 ？？？）。"""
+    clear()
+    _write(PROGRESS_PATH, {"completed": []})
+
+
 # ---------------- 永久紀錄 ----------------
 def completed():
     data = _read(PROGRESS_PATH) or {}

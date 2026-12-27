@@ -191,6 +191,16 @@ def _find_def(achievement_id):
     return None
 
 
+def reset_all():
+    """清除所有成就與統計（設定面板的「還原所有遊戲進度」），並覆寫存檔。"""
+    global _unlocked, _stats, _active_toast
+    _unlocked = set()
+    _stats = {"tle_count": 0}
+    _toast_queue.clear()
+    _active_toast = None
+    _save()
+
+
 def unlock(achievement_id, renotify=False):
     """解鎖指定成就；若為首次解鎖則存檔並排入通知佇列，回傳 True；已解鎖或無效則回傳 False。
 
@@ -291,12 +301,11 @@ def _build_toast_card(ach):
     header = header_font.render("成就解鎖！", False, TOAST_HEADER_COLOR)
     text_x = badge.right + 24
     max_w = TOAST_W - text_x - 20
-    title_font = _get_font(48)
-    if title_font.size(ach["title"])[0] > max_w:    # 名稱太長放不下 48px 就改用 32px（點陣字用 16 的倍數）
-        title_font = _get_font(32)
-    title = title_font.render(ach["title"], False, TOAST_TITLE_COLOR)
+    from scenes.dialogue_scene import render_fit       # 名稱太長：先換兩行，再縮字（英文名稱較長）
+    title = render_fit(ach["title"], 48, TOAST_TITLE_COLOR, max_w, max_lines=2,
+                       max_h=TOAST_H - 66 - 10, align="left")
     card.blit(header, (text_x, 22))
-    card.blit(title, (text_x, 66 + (48 - title.get_height()) // 2))
+    card.blit(title, (text_x, 66 + (TOAST_H - 76 - title.get_height()) // 2))
     return card
 
 
