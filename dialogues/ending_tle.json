@@ -13,27 +13,36 @@
       "speaker": "",
       "speaker_id": null,
       "text": "（TLE。時間到了，程式還是跑不完……）",
+      "text_en": "(TLE. Time's up, and the program still hasn't finished...)",
       "sfx": "fail_jingle"
     },
     {
       "speaker": "助教",
+      "speaker_en": "TA",
       "speaker_id": "TA",
-      "text": "同學，時間到了，請停止作答。"
+      "text": "同學，時間到了，請停止作答。",
+      "text_en": "Time's up. Please stop writing."
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "等等！再給我一分鐘，這次真的快解出來了！"
+      "text": "等等！再給我一分鐘，這次真的快解出來了！",
+      "text_en": "Wait! Give me one more minute, I'm really almost there this time!"
     },
     {
       "speaker": "助教",
+      "speaker_en": "TA",
       "speaker_id": "TA",
-      "text": "大家都是這樣說的。"
+      "text": "大家都是這樣說的。",
+      "text_en": "That's what everyone says."
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "我千里迢迢從外星球飛來，結果連上機考都過不了……"
+      "text": "我千里迢迢從外星球飛來，結果連上機考都過不了……",
+      "text_en": "I flew all the way here from another planet, and I can't even pass a lab exam..."
     }
   ]
 }

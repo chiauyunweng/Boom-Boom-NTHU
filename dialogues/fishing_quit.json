@@ -9,22 +9,28 @@
     {
       "speaker": "",
       "speaker_id": null,
-      "text": "(遠方傳來熟悉的聲音......)"
+      "text": "(遠方傳來熟悉的聲音......)",
+      "text_en": "(A familiar voice echoes from afar...)"
     },
     {
       "speaker": "離散數學教授",
+      "speaker_en": "Discrete Math Professor",
       "speaker_id": null,
-      "text": "我覺得你釣魚釣了這麼多東西，可以二退了。"
+      "text": "我覺得你釣魚釣了這麼多東西，可以二退了。",
+      "text_en": "With all the stuff you've fished up, I think you can drop the course now."
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "......這是叫我走嗎？那我走？"
+      "text": "......這是叫我走嗎？那我走？",
+      "text_en": "...Is that telling me to leave? Then I'll leave?"
     },
     {
       "speaker": "",
       "speaker_id": null,
       "text": "(於是矮為方離開了成功湖。)",
+      "text_en": "(And so Short-and-Square left Cheng Kung Lake.)",
       "sfx": "footsteps"
     }
   ]

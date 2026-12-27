@@ -11,22 +11,27 @@
       "speaker": "",
       "speaker_id": null,
       "text": "（矮為方終於完成所有準備，來到大禮堂。）",
+      "text_en": "(With everything finally ready, Short-and-Square arrives at the Auditorium.)",
       "characters": [
         "short_and_square"
       ]
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
       "text": "哈哈哈！終於到了這一天！",
+      "text_en": "Hahaha! The day has finally come!",
       "characters": [
         "short_and_square"
       ]
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
       "text": "清華大學……今天就是你的末日！",
+      "text_en": "NTHU... today is your doomsday!",
       "characters": [
         "short_and_square"
       ]
@@ -35,6 +40,7 @@
       "speaker": "",
       "speaker_id": null,
       "text": "（大地一陣劇烈震動，黑夜瞬間宛如白晝。）",
+      "text_en": "(The ground shakes violently, and the night sky turns bright as day.)",
       "characters": [
         "short_and_square"
       ],
@@ -43,8 +49,10 @@
     },
     {
       "speaker": "高為元",
+      "speaker_en": "Tall-and-Round",
       "speaker_id": "tall_and_round",
       "text": "……",
+      "text_en": "...",
       "characters": [
         "tall_and_round"
       ],
@@ -52,16 +60,20 @@
     },
     {
       "speaker": "高為元",
+      "speaker_en": "Tall-and-Round",
       "speaker_id": "tall_and_round",
       "text": "所以，我只是出了一趟公差，回來清華就變成這樣了？",
+      "text_en": "So I go on one business trip, and this is what NTHU looks like when I get back?",
       "characters": [
         "tall_and_round"
       ]
     },
     {
       "speaker": "高為元",
+      "speaker_en": "Tall-and-Round",
       "speaker_id": "tall_and_round",
       "text": "看來今年的校務評鑑又有得忙了。",
+      "text_en": "Looks like this year's university evaluation is going to keep me busy again.",
       "characters": [
         "tall_and_round"
       ]

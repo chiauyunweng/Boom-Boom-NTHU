@@ -194,6 +194,30 @@ print(original)
     },
 ]
 
+# 英文模式：預設程式裡的中文註解換成這些（一行換一行，行號不變，提示裡的「第 N 行」照樣對得上）
+COMMENT_EN = {
+    "# 每個大寫字母都被往後移了 key 格（Z 的下一個是 A），把它移回來就能解密。":
+        "# Each uppercase letter was shifted forward by key (after Z comes A). Shift it back to decrypt.",
+    "# 密碼被鏡像寫反了：把輸入的字串整個倒過來印出。":
+        "# The password was written mirrored: print the input string reversed.",
+    "# 校驗碼 = 所有數字的總和 % 100。第一行是 n，第二行是 n 個整數。":
+        "# Checksum = sum of all numbers % 100. Line 1: n, line 2: n integers.",
+    "# 檔名混進了雜訊：只保留「大寫英文字母」和「數字」，其他字元全部丟掉。":
+        "# Noise got into the filename: keep only UPPERCASE letters and digits, drop everything else.",
+    "# 時間戳記被往後調了 k 小時。輸入 h（0~23）和 k，輸出原本的時間（0~23）。":
+        "# The timestamp was moved k hours forward. Given h (0~23) and k, print the original hour (0~23).",
+}
+
+
+def starter_code(problem):
+    """這題的預設程式（英文模式下註解換成英文）。"""
+    from scenes import settings
+    code = problem["buggy_code"]
+    if settings.is_en():
+        code = "\n".join(COMMENT_EN.get(ln, ln) for ln in code.split("\n"))
+    return code
+
+
 JUDGE_TIMEOUT_S = 4.0         # 整份送出（10 筆測資）的總時限；超過就砍掉子行程、判 Time Limit Exceeded
 SANDBOX = Path(__file__).with_name("oj_sandbox.py")
 

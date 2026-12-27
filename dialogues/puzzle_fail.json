@@ -10,8 +10,10 @@
   "lines": [
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
       "text": "……我就知道資工系不好混。",
+      "text_en": "...I knew CS wouldn't be easy.",
       "sfx": "fail_jingle"
     }
   ]

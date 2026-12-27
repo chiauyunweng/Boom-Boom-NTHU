@@ -10,23 +10,31 @@
   "lines": [
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "快遲到了！三間教室……到底哪間才是我要去的？我的位置又在哪裡？"
+      "text": "快遲到了！三間教室……到底哪間才是我要去的？我的位置又在哪裡？",
+      "text_en": "I'm almost late! Three classrooms... which one is mine? And where's my seat?"
     },
     {
       "speaker": "助教",
+      "speaker_en": "TA",
       "speaker_id": "TA",
-      "text": "各位同學請盡快找到自己的座位，再一分鐘就不能進教室考試囉！"
+      "text": "各位同學請盡快找到自己的座位，再一分鐘就不能進教室考試囉！",
+      "text_en": "Everyone, please find your seats quickly. In one minute, nobody else can enter for the exam!"
     },
     {
       "speaker": "助教",
+      "speaker_en": "TA",
       "speaker_id": "TA",
-      "text": "同學如果需要計算紙，可以跟我拿喔！"
+      "text": "同學如果需要計算紙，可以跟我拿喔！",
+      "text_en": "If you need scratch paper, you can get some from me!"
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "這個助教……怎麼好像在哪裡看過？"
+      "text": "這個助教……怎麼好像在哪裡看過？",
+      "text_en": "This TA... why do they look so familiar?"
     }
   ]
 }

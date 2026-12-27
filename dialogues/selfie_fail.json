@@ -9,13 +9,17 @@
   "lines": [
     {
       "speaker": "學生",
+      "speaker_en": "Student",
       "speaker_id": null,
-      "text": "啊，黑板擦掉了。"
+      "text": "啊，黑板擦掉了。",
+      "text_en": "Ah, the blackboard got erased."
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "我還沒拍到……點名分被扣了。"
+      "text": "我還沒拍到……點名分被扣了。",
+      "text_en": "I didn't get the shot... There go my attendance points."
     }
   ]
 }

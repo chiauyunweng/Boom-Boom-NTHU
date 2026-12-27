@@ -11,6 +11,7 @@
       "speaker": "",
       "speaker_id": null,
       "text": "（牛排突然停下來，對著草叢猛嗅。）",
+      "text_en": "(Steakie suddenly stops and sniffs hard at the bushes.)",
       "characters": [
         "short_and_square",
         "steak"
@@ -19,8 +20,10 @@
     },
     {
       "speaker": "牛排",
+      "speaker_en": "Steakie",
       "speaker_id": "steak",
       "text": "汪！這裡有東西！",
+      "text_en": "Woof! There's something here!",
       "characters": [
         "short_and_square",
         "steak"
@@ -28,8 +31,10 @@
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
       "text": "這是……一疊剪碎的底片？",
+      "text_en": "This is... a stack of cut-up film?",
       "characters": [
         "short_and_square",
         "steak"
@@ -38,8 +43,10 @@
     },
     {
       "speaker": "巧巧",
+      "speaker_en": "Choco",
       "speaker_id": "choco",
       "text": "汪汪！好像少了幾片耶！",
+      "text_en": "Woof woof! Looks like a few pieces are missing!",
       "characters": [
         "short_and_square",
         "choco"
@@ -47,8 +54,10 @@
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
       "text": "真的，缺了四片……剩下的大概被風吹到校園各處了。",
+      "text_en": "You're right, four pieces are missing... The wind probably blew them all over campus.",
       "characters": [
         "short_and_square",
         "choco"
@@ -56,8 +65,10 @@
     },
     {
       "speaker": "牛排",
+      "speaker_en": "Steakie",
       "speaker_id": "steak",
       "text": "先去成功湖吧！路上看到的話再撿！汪！",
+      "text_en": "Let's head to Cheng Kung Lake first! We can pick them up if we see them on the way! Woof!",
       "characters": [
         "short_and_square",
         "steak"

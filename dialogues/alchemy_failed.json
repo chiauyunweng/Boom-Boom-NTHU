@@ -10,8 +10,10 @@
   "lines": [
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
       "text": "可惡......看來只能先離開化學館暫避風頭了。",
+      "text_en": "Darn... Guess I'll have to leave the Chemistry Building and lie low for a while.",
       "characters": [
         "short_and_square"
       ]
@@ -20,56 +22,74 @@
       "speaker": "",
       "speaker_id": null,
       "text": "（矮為方正準備帶著「炸彈半成品」離開化學館。）",
+      "text_en": "(Short-and-Square is about to leave the Chemistry Building with the \"half-finished bomb\".)",
       "characters": [
         "short_and_square"
       ]
     },
     {
       "speaker": "高為元",
+      "speaker_en": "Tall-and-Round",
       "speaker_id": "tall_and_round",
       "text": "矮為方同學，我想你應該需要解釋一下。",
+      "text_en": "Short-and-Square, I think you owe me an explanation.",
       "bgm": "office"
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "校、校長？你怎麼會在這裡？！"
+      "text": "校、校長？你怎麼會在這裡？！",
+      "text_en": "P-President? What are you doing here?!"
     },
     {
       "speaker": "高為元",
+      "speaker_en": "Tall-and-Round",
       "speaker_id": "tall_and_round",
-      "text": "教授早就把你的行蹤通報給我了。"
+      "text": "教授早就把你的行蹤通報給我了。",
+      "text_en": "The professor reported your whereabouts to me long ago."
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "......竟然被發現了嗎！"
+      "text": "......竟然被發現了嗎！",
+      "text_en": "...I got caught?!"
     },
     {
       "speaker": "高為元",
+      "speaker_en": "Tall-and-Round",
       "speaker_id": "tall_and_round",
-      "text": "看來你的資工系課業還不夠繁忙。"
+      "text": "看來你的資工系課業還不夠繁忙。",
+      "text_en": "Looks like your CS coursework isn't keeping you busy enough."
     },
     {
       "speaker": "",
       "speaker_id": null,
       "text": "（駐警隊將矮為方帶走。）",
+      "text_en": "(Campus security takes Short-and-Square away.)",
       "sfx": "whistle"
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "不要啊啊啊！！！"
+      "text": "不要啊啊啊！！！",
+      "text_en": "Nooooo!!!"
     },
     {
       "speaker": "高為元",
+      "speaker_en": "Tall-and-Round",
       "speaker_id": "tall_and_round",
-      "text": "明天記得來上課，缺席的話期末會被當掉喔。"
+      "text": "明天記得來上課，缺席的話期末會被當掉喔。",
+      "text_en": "Remember to come to class tomorrow. Skip it and you'll fail the final."
     },
     {
       "speaker": "系統提示",
+      "speaker_en": "System",
       "speaker_id": null,
       "text": "任務失敗！",
+      "text_en": "Mission failed!",
       "sfx": "fail_jingle",
       "bgm": "none"
     }

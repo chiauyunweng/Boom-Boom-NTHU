@@ -10,27 +10,36 @@
     {
       "speaker": "",
       "speaker_id": null,
-      "text": "綜四，微積分課。"
+      "text": "綜四，微積分課。",
+      "text_en": "General Building IV, Calculus class."
     },
     {
       "speaker": "學生",
+      "speaker_en": "Student",
       "speaker_id": null,
-      "text": "欸，今天點名要跟黑板合照上傳，沒拍到就扣點名分喔。"
+      "text": "欸，今天點名要跟黑板合照上傳，沒拍到就扣點名分喔。",
+      "text_en": "Hey, for attendance today you have to upload a selfie with the blackboard. No photo, no attendance points."
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "那黑板什麼時候擦？"
+      "text": "那黑板什麼時候擦？",
+      "text_en": "So when does the blackboard get erased?"
     },
     {
       "speaker": "學生",
+      "speaker_en": "Student",
       "speaker_id": null,
-      "text": "快了吧，你看，老師已經拿起板擦了。"
+      "text": "快了吧，你看，老師已經拿起板擦了。",
+      "text_en": "Pretty soon. Look, the teacher already picked up the eraser."
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "等一下！我還沒拍！"
+      "text": "等一下！我還沒拍！",
+      "text_en": "Wait! I haven't taken mine yet!"
     }
   ]
 }

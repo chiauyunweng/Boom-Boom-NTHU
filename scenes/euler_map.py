@@ -22,7 +22,8 @@ import sys
 import pygame
 
 import achievements
-from scenes import sfx
+from scenes import settings, sfx
+from scenes.i18n import tr
 from scenes.dialogue_scene import (
     FONT_ANTIALIAS, SCREEN_H, SCREEN_W, _make_font, _present, _wrap,
     get_virtual_screen, handle_window_event, screen_to_virtual,
@@ -55,6 +56,16 @@ LABELS = {
     "化學館": ("midleft", 18), "大草坪": ("midright", 18), "綜四": ("midleft", 18),
     "小吃部": ("midtop", 16), "成功湖": ("topleft", 12),
 }
+# 英文地名比較長：另外指定位置，wrap=True 的拆成兩行（沒列出的沿用 LABELS）
+LABELS_EN = {
+    "劉炯朗館": ("midtop", 22, True),      # 圓點正下方置中，避開左上的紅色標誌
+    "旺宏館": ("topleft", 12, True),       # 右下方兩行，不和綜四同高
+    "綜四": ("midbottom", 18, True),       # 圓點正上方（這裡沒有路往上）
+    "化學館": ("midbottom", 20, False),    # 圓點正上方，留點距離
+    "大草坪": ("topright", 16, False),     # 左下方
+}
+LABEL_FONT_ZH, LABEL_FONT_EN = 30, 26      # 英文地名字小一點
+LABEL_HALO = 3                             # 地名外圍描一圈紙色，壓到虛線時依然清楚
 # 12 條路，不可增減。bend：弧度（正負代表往哪一側彎，相對於路長的比例）
 ROADS = [
     ("劉炯朗館", "台達館", 0.10), ("劉炯朗館", "旺宏館", 0.06), ("劉炯朗館", "小吃部", 0.10),
@@ -146,16 +157,53 @@ def _dashed(surf, pts, color, width, dash=16, gap=11):
                 left = dash if on else gap
 
 
-def label_rect(name, font):
-    anchor, gap = LABELS[name]
+def _label_layout(name):
+    """(方向, 間距, 是否拆兩行)，依目前語言。"""
+    if settings.is_en() and name in LABELS_EN:
+        return LABELS_EN[name]
+    return (*LABELS[name], False)
+
+
+def label_lines(name, font):
+    """地名要畫成哪幾行（已翻譯）。拆兩行時挑兩行寬度最接近的斷點。"""
+    text = tr(name)
+    words = text.split()
+    if not _label_layout(name)[2] or len(words) < 2:
+        return [text]
+    cuts = [(" ".join(words[:i]), " ".join(words[i:])) for i in range(1, len(words))]
+    return list(min(cuts, key=lambda c: max(font.size(c[0])[0], font.size(c[1])[0])))
+
+
+def label_surface(name, font):
+    """地名（可兩行、置中對齊），外圍描一圈紙色。"""
+    lines = label_lines(name, font)
+    pad = LABEL_HALO
+    w = max(font.size(ln)[0] for ln in lines) + pad * 2
+    lh = font.get_linesize()
+    surf = pygame.Surface((w, lh * len(lines) + pad * 2), pygame.SRCALPHA)
+    for i, ln in enumerate(lines):
+        ink = font.render(ln, FONT_ANTIALIAS, INK)
+        halo = font.render(ln, FONT_ANTIALIAS, PAPER)
+        x, y = (w - ink.get_width()) // 2, pad + i * lh
+        for dx in range(-pad, pad + 1):
+            for dy in range(-pad, pad + 1):
+                if dx * dx + dy * dy <= pad * pad:
+                    surf.blit(halo, (x + dx, y + dy))
+        surf.blit(ink, (x, y))
+    return surf
+
+
+def label_rect(name, font, size=None):
+    anchor, gap, _ = _label_layout(name)
     x, y = PLACES[name]
-    w, h = font.size(name)
+    w, h = size or label_surface(name, font).get_size()
     r = pygame.Rect(0, 0, w, h)
     offset = {
         "midright": (-gap, 0), "midleft": (gap, 0), "midbottom": (0, -gap), "midtop": (0, gap),
         "bottomright": (-gap, -gap), "topleft": (gap, gap), "bottomleft": (gap, -gap), "topright": (-gap, gap),
     }[anchor]
     setattr(r, anchor, (x + offset[0], y + offset[1]))
+    r.clamp_ip(pygame.Rect(16, 16, MAP_W - 32, MAP_H - 32))    # 不要超出地圖紙內框
     return r
 
 
@@ -207,7 +255,9 @@ def _map_layer(font, size=(MAP_W, MAP_H)):
         _dashed(layer, road_points(a, b, bend), ROAD, 4)
     for name, (x, y) in PLACES.items():
         pygame.draw.circle(layer, INK, (x, y), DOT_R)
-        layer.blit(font.render(name, FONT_ANTIALIAS, INK), label_rect(name, font))
+    for name in PLACES:                                   # 地名畫在所有圓點之後，描邊才蓋得住路線
+        surf = label_surface(name, font)
+        layer.blit(surf, label_rect(name, font, surf.get_size()))
     pin = _start_pin()                                    # 尖端插在起點圓點上
     x, y = PLACES[START]
     layer.blit(pin, pin.get_rect(midbottom=(x, y + 2)))
@@ -245,7 +295,11 @@ _NO_LINE_START = "，。、？！：；」』）…"
 
 
 def _story_lines(para, font, max_w):
-    """把一段敘事切成多行；每行是 [(文字, 是否被汙漬蓋住), ...]。標點不放行首。"""
+    """把一段敘事切成多行；每行是 [(文字, 是否被汙漬蓋住), ...]。標點不放行首。
+    英文模式先翻譯，再以單字（連同後面的空白）為單位換行。"""
+    from scenes.i18n import CJK, tr
+    para = tr(para)
+    english = not CJK.search(para)
     chars, hidden = [], False
     i = 0
     while i < len(para):
@@ -256,6 +310,14 @@ def _story_lines(para, font, max_w):
         else:
             chars.append((para[i], hidden))
             i += 1
+    if english:                                           # 字母併成單字：(單字含尾端空白, 是否蓋住)
+        words = []
+        for ch, h in chars:
+            if words and words[-1][1] == h and not (words[-1][0].endswith(" ") and ch != " "):
+                words[-1][0] += ch
+            else:
+                words.append([ch, h])
+        chars = [(w, h) for w, h in words]
     lines, cur = [], []
     for ch, h in chars:
         text = "".join(c for c, _ in cur) + ch
@@ -379,7 +441,7 @@ def run_euler_map():
     """舊紙地圖解謎；答對（點成功湖）後返回。"""
     canvas = get_virtual_screen()
     clock = pygame.time.Clock()
-    label_font = _make_font(30)
+    label_font = _make_font(LABEL_FONT_EN if settings.is_en() else LABEL_FONT_ZH)
     story_font = _make_font(36)
     btn_font = _make_font(40)
     reply_font = _make_font(36)

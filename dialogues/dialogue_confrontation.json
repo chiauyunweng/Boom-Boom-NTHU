@@ -10,28 +10,38 @@
   "lines": [
     {
       "speaker": "高為元",
+      "speaker_en": "Tall-and-Round",
       "speaker_id": "tall_and_round",
-      "text": "……根據調查報告，你是來自LMC-84DE02 b的未知生命體。"
+      "text": "……根據調查報告，你是來自LMC-84DE02 b的未知生命體。",
+      "text_en": "...According to the investigation report, you are an unknown life form from LMC-84DE02 b."
     },
     {
       "speaker": "高為元",
+      "speaker_en": "Tall-and-Round",
       "speaker_id": "tall_and_round",
-      "text": "有朋自遠方來，我定不會驅之別院。"
+      "text": "有朋自遠方來，我定不會驅之別院。",
+      "text_en": "When a friend comes from afar, I would never shoo them off to some other courtyard."
     },
     {
       "speaker": "高為元",
+      "speaker_en": "Tall-and-Round",
       "speaker_id": "tall_and_round",
-      "text": "對此我們希望能掌握更多關於你的故事，你有什麼想說的嗎？"
+      "text": "對此我們希望能掌握更多關於你的故事，你有什麼想說的嗎？",
+      "text_en": "We'd like to learn more about your story. Is there anything you'd like to say?"
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "我不知道為什麼我會在這裡……"
+      "text": "我不知道為什麼我會在這裡……",
+      "text_en": "I don't know why I'm here..."
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
       "text": "我只知道……我要把清華大學「炸了」。",
+      "text_en": "All I know is... I'm going to \"blow up\" NTHU.",
       "states": {
         "tall_and_round": "frown"
       }
@@ -40,6 +50,7 @@
       "speaker": "",
       "speaker_id": null,
       "text": "(空氣陷入了沉默)",
+      "text_en": "(The room falls silent.)",
       "states": {
         "tall_and_round": "frown"
       },
@@ -47,8 +58,10 @@
     },
     {
       "speaker": "高為元",
+      "speaker_en": "Tall-and-Round",
       "speaker_id": "tall_and_round",
       "text": "(現在驅之別院還來得及嗎？)",
+      "text_en": "(Is it too late to shoo him off to another courtyard?)",
       "states": {
         "tall_and_round": "frown"
       },
@@ -56,62 +69,82 @@
     },
     {
       "speaker": "高為元",
+      "speaker_en": "Tall-and-Round",
       "speaker_id": "tall_and_round",
       "text": "(看來只能這樣了……)",
+      "text_en": "(Looks like there's only one way to do this...)",
       "states": {
         "tall_and_round": "frown"
       }
     },
     {
       "speaker": "高為元",
+      "speaker_en": "Tall-and-Round",
       "speaker_id": "tall_and_round",
-      "text": "咳咳，從你的夢想，我看出了你的潛能。"
+      "text": "咳咳，從你的夢想，我看出了你的潛能。",
+      "text_en": "Ahem. From your dream, I can see your potential."
     },
     {
       "speaker": "高為元",
+      "speaker_en": "Tall-and-Round",
       "speaker_id": "tall_and_round",
-      "text": "我們最需要這種有夢想的人才了，因此我在此邀請你加入清華大學的大家庭。"
+      "text": "我們最需要這種有夢想的人才了，因此我在此邀請你加入清華大學的大家庭。",
+      "text_en": "Dreamers like you are exactly what we need, so I hereby invite you to join the NTHU family."
     },
     {
       "speaker": "高為元",
+      "speaker_en": "Tall-and-Round",
       "speaker_id": "tall_and_round",
-      "text": "我們清華向來尊重多元文化。從今天開始，你就從河外星系轉來資工系。"
+      "text": "我們清華向來尊重多元文化。從今天開始，你就從河外星系轉來資工系。",
+      "text_en": "We at NTHU have always embraced diversity. Starting today, you're transferred from the Outer Solar System to Computer Systems."
     },
     {
       "speaker": "高為元",
+      "speaker_en": "Tall-and-Round",
       "speaker_id": "tall_and_round",
-      "text": "一來，資工系課業繁忙，保證讓你沒時間胡思亂想。二來，資工系沒有實驗課，你也沒辦法趁機做炸彈。"
+      "text": "一來，資工系課業繁忙，保證讓你沒時間胡思亂想。二來，資工系沒有實驗課，你也沒辦法趁機做炸彈。",
+      "text_en": "First, CS is so busy you won't have time for wild ideas. Second, CS has no lab classes, so you won't get a chance to build a bomb."
     },
     {
       "speaker": "",
       "speaker_id": null,
       "text": "（高為元從檔案夾中拿出資工系的課表。）",
+      "text_en": "(Tall-and-Round takes a CS class schedule out of a folder.)",
       "sfx": "paper"
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "可是炸掉……"
+      "text": "可是炸掉……",
+      "text_en": "But blowing it up..."
     },
     {
       "speaker": "高為元",
+      "speaker_en": "Tall-and-Round",
       "speaker_id": "tall_and_round",
-      "text": "明天開始上課。你的行蹤，我會隨時掌握。"
+      "text": "明天開始上課。你的行蹤，我會隨時掌握。",
+      "text_en": "Classes start tomorrow. I'll be keeping an eye on your whereabouts."
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "ㄜ……"
+      "text": "ㄜ……",
+      "text_en": "Uh..."
     },
     {
       "speaker": "高為元",
+      "speaker_en": "Tall-and-Round",
       "speaker_id": "tall_and_round",
-      "text": "不多說，我還要趕著去夏威夷出公差呢，請回吧。"
+      "text": "不多說，我還要趕著去夏威夷出公差呢，請回吧。",
+      "text_en": "That's all. I have to hurry off to a business trip in Hawaii. You may go."
     },
     {
       "speaker": "",
       "speaker_id": null,
       "text": "（矮為方走出校長室，發現門外有個身影。）",
+      "text_en": "(Short-and-Square walks out of the President's office and spots a figure outside the door.)",
       "characters": [
         "short_and_square"
       ],
@@ -122,8 +155,10 @@
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
       "text": "……有人在偷聽？",
+      "text_en": "...Was someone eavesdropping?",
       "characters": [
         "short_and_square"
       ],
@@ -135,6 +170,7 @@
       "speaker": "",
       "speaker_id": null,
       "text": "(一張寫著「上機考見(･–･) \\(･◡･)/(･–･) \\(･◡･)/」的紙條……)",
+      "text_en": "(A note that reads \"See you at the lab exam(･–･) \\(･◡･)/(･–･) \\(･◡･)/\"...)",
       "characters": [
         "short_and_square"
       ],

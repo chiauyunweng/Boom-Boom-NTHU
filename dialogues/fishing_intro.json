@@ -9,18 +9,23 @@
   "lines": [
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "地圖上的終點是「成功湖」……那裡到底有什麼？"
+      "text": "地圖上的終點是「成功湖」……那裡到底有什麼？",
+      "text_en": "The end point on the map is \"Cheng Kung Lake\"... What could be there?"
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "等等，我根本不知道怎麼去！"
+      "text": "等等，我根本不知道怎麼去！",
+      "text_en": "Wait, I have no idea how to get there!"
     },
     {
       "speaker": "",
       "speaker_id": null,
       "text": "（兩隻狗突然跑了過來。）",
+      "text_en": "(Two dogs suddenly come running over.)",
       "characters": [
         "short_and_square",
         "steak"
@@ -29,8 +34,10 @@
     },
     {
       "speaker": "牛排",
+      "speaker_en": "Steakie",
       "speaker_id": "steak",
       "text": "汪汪！成功湖嗎？",
+      "text_en": "Woof woof! Cheng Kung Lake?",
       "characters": [
         "short_and_square",
         "steak"
@@ -38,8 +45,10 @@
     },
     {
       "speaker": "巧巧",
+      "speaker_en": "Choco",
       "speaker_id": "choco",
       "text": "汪！找我們就對了！我們可是清大在地狗！",
+      "text_en": "Woof! You came to the right dogs! We're NTHU's very own local dogs!",
       "characters": [
         "short_and_square",
         "choco"
@@ -47,8 +56,10 @@
     },
     {
       "speaker": "牛排",
+      "speaker_en": "Steakie",
       "speaker_id": "steak",
       "text": "跟我們來！汪！",
+      "text_en": "Follow us! Woof!",
       "characters": [
         "short_and_square",
         "steak"

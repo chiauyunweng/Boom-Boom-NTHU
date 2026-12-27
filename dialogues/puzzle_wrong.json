@@ -9,8 +9,10 @@
   "lines": [
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
       "text": "好像不太對......（還剩 {remaining} 次機會）",
+      "text_en": "That doesn't seem right... ({remaining} tries left)",
       "sfx": "buzz"
     }
   ]

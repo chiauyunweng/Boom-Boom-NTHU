@@ -9,8 +9,10 @@
   "lines": [
     {
       "speaker": "牛排",
+      "speaker_en": "Steakie",
       "speaker_id": "steak",
       "text": "到了！接下來就靠你自己了！",
+      "text_en": "We're here! The rest is up to you!",
       "characters": [
         "short_and_square",
         "steak"
@@ -18,8 +20,10 @@
     },
     {
       "speaker": "巧巧",
+      "speaker_en": "Choco",
       "speaker_id": "choco",
       "text": "祝你好運！汪！",
+      "text_en": "Good luck! Woof!",
       "characters": [
         "short_and_square",
         "choco"
@@ -27,25 +31,31 @@
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "這裡真的有我要找的東西嗎？"
+      "text": "這裡真的有我要找的東西嗎？",
+      "text_en": "Is what I'm looking for really here?"
     },
     {
       "speaker": "",
       "speaker_id": null,
       "text": "（湖面突然泛起奇異的光芒。）",
+      "text_en": "(A strange light suddenly glimmers on the lake.)",
       "sfx": "sparkle",
       "bgm": "lake"
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "嗯？這是什麼？釣竿？"
+      "text": "嗯？這是什麼？釣竿？",
+      "text_en": "Hm? What's this? A fishing rod?"
     },
     {
       "speaker": "",
       "speaker_id": null,
-      "text": "（開始釣魚。）"
+      "text": "（開始釣魚。）",
+      "text_en": "(Time to fish.)"
     }
   ],
   "note": "走完校園地圖（scenes/campus_map.py，抵達湖畔碼頭）後接著播"

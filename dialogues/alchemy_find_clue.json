@@ -9,13 +9,17 @@
   "lines": [
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "釣到的這些奇怪東西……真的能拿來做炸彈嗎？"
+      "text": "釣到的這些奇怪東西……真的能拿來做炸彈嗎？",
+      "text_en": "All this weird stuff I fished up... can it really be used to make a bomb?"
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "先找到底片上的那棟樓吧。材料不夠的話，再回成功湖釣就好。"
+      "text": "先找到底片上的那棟樓吧。材料不夠的話，再回成功湖釣就好。",
+      "text_en": "Let's find the building on the film first. If I'm short on materials, I can just go back to Cheng Kung Lake and fish some more."
     }
   ]
 }

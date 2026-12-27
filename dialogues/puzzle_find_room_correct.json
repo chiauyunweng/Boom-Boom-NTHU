@@ -10,18 +10,23 @@
       "speaker": "",
       "speaker_id": null,
       "text": "（矮為方找到自己的座位，發現桌上有一張紙條。）",
+      "text_en": "(Short-and-Square finds the right seat and spots a note on the desk.)",
       "sfx": "paper",
       "event": "show_note"
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "這是什麼意思？"
+      "text": "這是什麼意思？",
+      "text_en": "What does this mean?"
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "看來有人想告訴我什麼……"
+      "text": "看來有人想告訴我什麼……",
+      "text_en": "Looks like someone is trying to tell me something..."
     }
   ]
 }

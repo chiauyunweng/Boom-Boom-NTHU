@@ -11,17 +11,21 @@
       "speaker": "",
       "speaker_id": null,
       "text": "（All Accepted！程式解出了神秘檔案的內容。）",
+      "text_en": "(All Accepted! The program decrypted the mysterious file.)",
       "sfx": "success"
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "原來如此！終於有線索了！"
+      "text": "原來如此！終於有線索了！",
+      "text_en": "So that's it! Finally, a clue!"
     },
     {
       "speaker": "",
       "speaker_id": null,
-      "text": "（檔案裡是一張泛黃的舊地圖，旁邊還附了一段話。）"
+      "text": "（檔案裡是一張泛黃的舊地圖，旁邊還附了一段話。）",
+      "text_en": "(Inside the file is a yellowed old map, with a short message next to it.)"
     }
   ]
 }

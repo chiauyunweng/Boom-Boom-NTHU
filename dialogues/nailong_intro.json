@@ -9,18 +9,24 @@
   "lines": [
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "你有沒有聽到什麼聲音"
+      "text": "你有沒有聽到什麼聲音",
+      "text_en": "Did you hear something?"
     },
     {
       "speaker": "？？？",
+      "speaker_en": "???",
       "speaker_id": null,
-      "text": "我是奶龍"
+      "text": "我是奶龍",
+      "text_en": "I'm Nailong!"
     },
     {
       "speaker": "？？？",
+      "speaker_en": "???",
       "speaker_id": null,
-      "text": "我才是奶龍"
+      "text": "我才是奶龍",
+      "text_en": "No, I'M the real Nailong!"
     }
   ]
 }

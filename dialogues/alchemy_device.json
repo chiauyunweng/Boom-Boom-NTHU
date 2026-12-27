@@ -11,28 +11,35 @@
       "speaker": "",
       "speaker_id": null,
       "text": "（矮為方找到一台陌生的實驗裝置和一張說明書。）",
+      "text_en": "(Short-and-Square finds an unfamiliar lab device and an instruction manual.)",
       "sfx": "machine"
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "終於找到了！看來這就是完成最後任務需要的設備。"
+      "text": "終於找到了！看來這就是完成最後任務需要的設備。",
+      "text_en": "Found it at last! This must be the device I need for the final mission."
     },
     {
       "speaker": "",
       "speaker_id": null,
       "text": "（拿起說明書）",
+      "text_en": "(Picks up the manual.)",
       "event": "show_manual"
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "要先把材料裝進去，再把核心推出來……讓我試試看！"
+      "text": "要先把材料裝進去，再把核心推出來……讓我試試看！",
+      "text_en": "Load the materials first, then push the core out... Let me give it a try!"
     },
     {
       "speaker": "",
       "speaker_id": null,
-      "text": "（矮為方開始將先前收集到的物品放入裝置。）"
+      "text": "（矮為方開始將先前收集到的物品放入裝置。）",
+      "text_en": "(Short-and-Square starts loading the items collected so far into the device.)"
     }
   ]
 }

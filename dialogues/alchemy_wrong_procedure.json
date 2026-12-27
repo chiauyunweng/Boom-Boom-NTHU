@@ -12,22 +12,29 @@
       "speaker": "",
       "speaker_id": null,
       "text": "（實驗室紅燈閃爍，警報聲突然響起。）",
+      "text_en": "(Red lights flash in the lab, and an alarm suddenly goes off.)",
       "sfx": "alarm"
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "啊啊啊！只是順序錯了而已，警報怎麼會響？！"
+      "text": "啊啊啊！只是順序錯了而已，警報怎麼會響？！",
+      "text_en": "Aaah! I only got the order wrong, why is the alarm going off?!"
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "會不會有人過來？！"
+      "text": "會不會有人過來？！",
+      "text_en": "Is someone coming?!"
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "可惡！看來不能再亂試了！"
+      "text": "可惡！看來不能再亂試了！",
+      "text_en": "Darn! I can't keep guessing like that!"
     }
   ]
 }

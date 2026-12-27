@@ -10,22 +10,29 @@
     {
       "speaker": "",
       "speaker_id": null,
-      "text": "（底片背面的字跡，在拼好之後終於連成一句完整的話。）"
+      "text": "（底片背面的字跡，在拼好之後終於連成一句完整的話。）",
+      "text_en": "(Once the film is pieced together, the writing on the back finally forms a complete sentence.)"
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "「材料準備好，就來這裡吧。」……原來是要我在這裡組裝炸彈！"
+      "text": "「材料準備好，就來這裡吧。」……原來是要我在這裡組裝炸彈！",
+      "text_en": "\"Once the materials are ready, come here.\"... So this is where I'm supposed to assemble the bomb!"
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "好！只要找到這棟樓，清華大學就——"
+      "text": "好！只要找到這棟樓，清華大學就——",
+      "text_en": "Alright! Once I find this building, NTHU is—"
     },
     {
       "speaker": "矮為方",
+      "speaker_en": "Short-and-Square",
       "speaker_id": "short_and_square",
-      "text": "……不過這棟樓在哪裡？"
+      "text": "……不過這棟樓在哪裡？",
+      "text_en": "...But where is this building?"
     }
   ]
 }

@@ -9,27 +9,35 @@
       "speaker": "",
       "speaker_id": null,
       "text": "（轟！！！飛船墜落，大禮堂冒出陣陣濃煙。）",
+      "text_en": "(BOOM!!! A spaceship crashes, and thick smoke billows from the Auditorium.)",
       "sfx": "explosion"
     },
     {
       "speaker": "學生A",
+      "speaker_en": "Student A",
       "speaker_id": null,
-      "text": "剛剛那是什麼聲音？！"
+      "text": "剛剛那是什麼聲音？！",
+      "text_en": "What was that sound?!"
     },
     {
       "speaker": "學生B",
+      "speaker_en": "Student B",
       "speaker_id": null,
-      "text": "大禮堂爆炸了！炎上了炎上了！！"
+      "text": "大禮堂爆炸了！炎上了炎上了！！",
+      "text_en": "The Auditorium blew up! We're literally on fire!!"
     },
     {
       "speaker": "學生A",
+      "speaker_en": "Student A",
       "speaker_id": null,
-      "text": "喔喔喔？快發上脆！"
+      "text": "喔喔喔？快發上脆！",
+      "text_en": "Ooh? Quick, post it on Threads!"
     },
     {
       "speaker": "",
       "speaker_id": null,
       "text": "（駐警隊及消防隊匆匆趕到，後在廢墟中發現不明外星生物，將他帶到校長室。）",
+      "text_en": "(Campus security and firefighters rush over, find an unidentified alien in the ruins, and take him to the President's office.)",
       "sfx": "siren"
     }
   ]
