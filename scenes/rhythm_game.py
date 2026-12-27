@@ -36,7 +36,7 @@ import achievements
 from scenes import music, settings, sfx
 from scenes.dialogue_scene import (
     FONT_ANTIALIAS, SCREEN_H, SCREEN_W, _make_font, _present, get_virtual_screen, handle_window_event,
-    play_dialogue, screen_to_virtual,
+    play_dialogue, render_fit, screen_to_virtual,
 )
 
 BGM_DIR = Path(__file__).resolve().parent.parent / "assets" / "bgm"
@@ -471,14 +471,16 @@ def _draw_field(target, rd, now, fonts, started):
     pygame.draw.rect(target, (60, 50, 90), bar, border_radius=6)
     pygame.draw.rect(target, (255, 214, 90), (bar.x, bar.y, int(bar.w * prog), bar.h), border_radius=6)
     help_lines = ["音符碰到白線時按下", "D F J K（或 ← ↓ ↑ →）", "Esc 回到地圖"]
-    for k, line in enumerate(help_lines):
-        s = fonts[32].render(line, FONT_ANTIALIAS, (230, 220, 255))
+    for k, line in enumerate(help_lines):           # 英文比較長：放不下就縮字，不要超出畫面左邊
+        s = render_fit(line, 32, (230, 220, 255), LANE_X0 - 60 - 24, max_lines=1, align="right")
         target.blit(s, s.get_rect(topright=(LANE_X0 - 60, TOP_Y + 20 + k * 56)))
 
 
-def _button(target, rect, text, font, hover):
+def _button(target, rect, text, size, hover):
+    """size：字級；英文放不下按鈕時自動縮字。"""
     _panel(target, rect, (255, 214, 90, 250) if hover else (40, 30, 70, 240), (255, 240, 180), 4, 16)
-    s = font.render(text, FONT_ANTIALIAS, (40, 25, 10) if hover else (255, 255, 255))
+    s = render_fit(text, size, (40, 25, 10) if hover else (255, 255, 255), rect.w - 28,
+                    max_lines=2, max_h=rect.h - 12)
     target.blit(s, s.get_rect(center=rect.center))
 
 
@@ -490,8 +492,8 @@ def _draw_result(target, rd, fonts, mouse):
     box.center = (SCREEN_W // 2, SCREEN_H // 2)
     _panel(target, box, (25, 18, 45, 245), (255, 214, 90), 4, 24)
     ok = rd.passed()
-    head = fonts[64].render("過關！你才是奶龍！" if ok else "差一點……冒牌貨贏了", FONT_ANTIALIAS,
-                            (255, 225, 90) if ok else (255, 120, 120))
+    head = render_fit("過關！你才是奶龍！" if ok else "差一點……冒牌貨贏了", 64,
+                      (255, 225, 90) if ok else (255, 120, 120), box.w - 80, max_lines=1)
     target.blit(head, head.get_rect(midtop=(box.centerx, box.y + 40)))
     lines = [f"分數 {rd.score}", f"命中率 {rd.accuracy() * 100:.0f}%（過關要 {PASS_ACCURACY * 100:.0f}%）",
              f"PERFECT {rd.counts['PERFECT']}　GOOD {rd.counts['GOOD']}　MISS {rd.counts['MISS']}",
@@ -501,7 +503,7 @@ def _draw_result(target, rd, fonts, mouse):
         target.blit(s, s.get_rect(midtop=(box.centerx, box.y + 150 + k * 56)))
     for rect, text in ((BTN_RETRY, "重玩 (R)" if ok else "再試一次 (R)"), (BTN_SELECT, "重選難度 (C)"),
                        (BTN_LEAVE, "返回地圖 (Esc)")):
-        _button(target, rect, text, fonts[32], rect.collidepoint(mouse))
+        _button(target, rect, text, 32, rect.collidepoint(mouse))
 
 
 def _choose_difficulty(canvas, clock, fonts, current):
@@ -546,7 +548,7 @@ def _choose_difficulty(canvas, clock, fonts, current):
         canvas.blit(head, head.get_rect(center=(SCREEN_W // 2, SCREEN_H // 2 - 180)))
         for d in options:
             key = "1" if d == "normal" else "2"
-            _button(canvas, BTN_DIFFICULTY[d], f"{DIFFICULTY_LABELS[d]} ({key})", fonts[48], d == selected)
+            _button(canvas, BTN_DIFFICULTY[d], f"{DIFFICULTY_LABELS[d]} ({key})", 48, d == selected)
         tip = fonts[32].render("點按鈕，或用 ← → 和 Enter　Esc 回到地圖", FONT_ANTIALIAS, (230, 220, 255))
         canvas.blit(tip, tip.get_rect(center=(SCREEN_W // 2, SCREEN_H // 2 + 160)))
         _present(pygame.display.get_surface(), canvas)
