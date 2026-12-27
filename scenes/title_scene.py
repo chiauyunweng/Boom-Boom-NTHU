@@ -13,7 +13,7 @@ import sys
 import pygame
 
 import achievements
-from scenes import music, savegame, sfx
+from scenes import music, savegame, settings, settings_menu, sfx
 from scenes.dialogue_scene import (
     ASSET_DIR, FONT_ANTIALIAS, SCREEN_H, SCREEN_W, _make_font, _present, _wrap,
     get_virtual_screen, handle_window_event, init_display, screen_to_virtual,
@@ -50,7 +50,7 @@ SUBTITLE_SIZE = 48
 BUTTON_SIZE = 48
 BODY_SIZE = 32
 
-BUTTON_W, BUTTON_H, BUTTON_GAP = 420, 90, 28
+BUTTON_W, BUTTON_H, BUTTON_GAP = 420, 84, 20
 FADE_MS = 700
 
 TEXT_COLOR = (255, 255, 255)
@@ -370,19 +370,27 @@ def run_title():
     hero = _load_sprite("char", "char_short_and_square_idle.png", 520)
     bomb = _load_sprite("obj", "obj_bomb.png", 360)
     title = _text(_make_font(TITLE_SIZE), GAME_TITLE, TITLE_COLOR, SHADOW_COLOR, 8)
-    subtitle = _text(_make_font(SUBTITLE_SIZE), GAME_SUBTITLE, SUB_COLOR, (0, 0, 0))
-    hint = _make_font(BODY_SIZE).render("↑↓ 選擇　Enter / 點擊 確定", FONT_ANTIALIAS, (170, 170, 170))
     save = savegame.load()
-    choices = (["continue"] if save else []) + ["start", "achievements", "quit"]
-    labels = [{"continue": "繼續遊戲", "start": "開始遊戲", "achievements": "成就", "quit": "離開遊戲"}[c]
-              for c in choices]
-    rects = _button_rects(len(labels), 520 if save else 560)
-    save_info = None
-    if save:                                        # 「繼續遊戲」右邊標示存檔所在章節
-        name = savegame.CHAPTER_NAMES[save["chapter"]]
-        save_info = _make_font(BODY_SIZE).render(f"存檔：{name}", FONT_ANTIALIAS, SUB_COLOR)
+    choices = (["continue"] if save else []) + ["start", "achievements", "settings", "quit"]
+    labels = [{"continue": "繼續遊戲", "start": "開始遊戲", "achievements": "成就",
+               "settings": "設定", "quit": "離開遊戲"}[c] for c in choices]
+    rects = _button_rects(len(labels), 470 if save else 520)
+    texts = {}
+
+    def build_texts():                              # 預先畫好的文字；切換語言時重畫
+        texts["lang"] = settings.lang()
+        texts["subtitle"] = _text(_make_font(SUBTITLE_SIZE), GAME_SUBTITLE, SUB_COLOR, (0, 0, 0))
+        texts["hint"] = _make_font(BODY_SIZE).render("↑↓ 選擇　Enter / 點擊 確定", FONT_ANTIALIAS, (170, 170, 170))
+        texts["save_info"] = None
+        if save:                                    # 「繼續遊戲」右邊標示存檔所在章節
+            name = savegame.CHAPTER_NAMES[save["chapter"]]
+            texts["save_info"] = _make_font(BODY_SIZE).render(f"存檔：{name}", FONT_ANTIALIAS, SUB_COLOR)
+    build_texts()
 
     def draw(canvas, t):
+        if texts["lang"] != settings.lang():
+            build_texts()
+        subtitle, hint, save_info = texts["subtitle"], texts["hint"], texts["save_info"]
         canvas.blit(bg, (0, 0))
         if hero:                                    # 矮為方在左下輕輕上下浮動
             canvas.blit(hero, hero.get_rect(bottomleft=(110, SCREEN_H + int(8 * math.sin(t * 2)))))
@@ -397,19 +405,24 @@ def run_title():
             canvas.blit(save_info, save_info.get_rect(midleft=(rects[0].right + 28, rects[0].centery)))
 
     ach_index = choices.index("achievements")
+    set_index = choices.index("settings")
     first_entry = True
     selected = 0
     while True:
         choice = _menu_loop(
             draw, labels, rects,
             fade_in=first_entry,
-            no_fade_indices={ach_index},
+            no_fade_indices={ach_index, set_index},
             initial_selected=selected,
         )
         first_entry = False
         if choice == ach_index:                     # 成就：開彈窗，關掉後回到選單（不淡出）
             selected = ach_index
             _show_achievements_modal(draw)
+            continue
+        if choice == set_index:                     # 設定：打開左上角齒輪的面板
+            selected = set_index
+            settings_menu.open_panel()
             continue
         return choices[choice]
 

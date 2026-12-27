@@ -18,7 +18,8 @@ from pathlib import Path
 import pygame
 
 import achievements
-from scenes import home, music, progress, sfx, volume
+from scenes import home, music, progress, settings, settings_menu, sfx, volume
+from scenes.i18n import CJK, tr
 
 # ---------------- 路徑 ----------------
 BASE_DIR = Path(__file__).resolve().parent.parent   # your_game_project/
@@ -175,20 +176,56 @@ def _dimmed(img):
     return _dim_cache[key][1]
 
 
+class TrFont(pygame.font.Font):
+    """render() / size() 前先 tr()：英文模式下中文 UI 文字自動換成 lang/en.json 的翻譯。"""
+
+    def render(self, text, antialias, color, *args, **kwargs):
+        return super().render(tr(text), antialias, color, *args, **kwargs)
+
+    def size(self, text):
+        return super().size(tr(text))
+
+
 def _make_font(size):
     path = _find_font()
     if path:
-        return pygame.font.Font(str(path), size)
+        return TrFont(str(path), size)
     return pygame.font.SysFont(FALLBACK_FONT_NAMES, size)
 
 
+def _wrap_english(text, font, max_w):
+    """英文以單字換行（單字比整行還寬才逐字切），支援 \\n。"""
+    lines = []
+    for para in text.split("\n"):
+        cur = ""
+        for word in para.split(" "):
+            cand = f"{cur} {word}" if cur else word
+            if cur and font.size(cand)[0] > max_w:
+                lines.append(cur)
+                cur = word
+            else:
+                cur = cand
+            while font.size(cur)[0] > max_w and len(cur) > 1:
+                cut = len(cur) - 1
+                while cut > 1 and font.size(cur[:cut])[0] > max_w:
+                    cut -= 1
+                lines.append(cur[:cut])
+                cur = cur[cut:]
+        lines.append(cur)
+    return lines
+
+
 def _wrap(text, font, max_w):
-    """逐字換行（適合中文），支援 \\n。"""
+    """逐字換行（適合中文），支援 \\n。英文模式會先翻譯，翻完沒有中文就改用單字換行。"""
+    text = tr(text)
+    if settings.is_en() and not CJK.search(text):
+        return _wrap_english(text, font, max_w)
+    measure = lambda s: pygame.font.Font.size(font, s)     # 量原文，不要把每個前綴都拿去翻譯
     lines = []
     for para in text.split("\n"):
         cur = ""
         for ch in para:
-            if cur and font.size(cur + ch)[0] > max_w:
+            if cur and measure(cur + ch)[0] > max_w:
                 lines.append(cur)
                 cur = ch
             else:
@@ -218,6 +255,7 @@ def _present(screen, canvas):
         volume.draw_overlay(screen, 1, (0, 0))    # 左上角音量鈕（畫在視窗上，不弄髒 canvas）
         progress.draw_overlay(screen, 1, (0, 0))  # 音量鈕右邊的劇情進度
         home.draw_overlay(screen, 1, (0, 0))      # 再右邊的回到標題（標題畫面不顯示）
+        settings_menu.draw_overlay(screen, 1, (0, 0))  # 再右邊的齒輪：語言／難度
         achievements.draw_overlay(screen, 1, (0, 0))  # 右側滑入成就通知
         return
     scale = min(win_w / SCREEN_W, win_h / SCREEN_H)
@@ -231,6 +269,7 @@ def _present(screen, canvas):
     volume.draw_overlay(screen, scale, (offset_x, offset_y))
     progress.draw_overlay(screen, scale, (offset_x, offset_y))
     home.draw_overlay(screen, scale, (offset_x, offset_y))
+    settings_menu.draw_overlay(screen, scale, (offset_x, offset_y))
     achievements.draw_overlay(screen, scale, (offset_x, offset_y))
 
 
@@ -307,13 +346,16 @@ def handle_window_event(event):
     global _windowed_size
     if event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION):
         vpos = screen_to_virtual(event.pos)
+        if settings_menu.handle_event(event, vpos):
+            return True
         if home.handle_event(event, vpos):
             return True
         if progress.handle_event(event, vpos):
             return True
         if volume.handle_event(event, vpos):
             return True
-    elif event.type == pygame.KEYDOWN and (home.handle_event(event, None)
+    elif event.type == pygame.KEYDOWN and (settings_menu.handle_event(event, None)
+                                           or home.handle_event(event, None)
                                            or progress.handle_event(event, None)):
         return True
     if event.type == pygame.KEYDOWN:
@@ -504,10 +546,11 @@ def play_dialogue(json_path, screen=None, events=None, variables=None, bg_overri
             if sprite:
                 back_sprites.append(sprite)
 
-        name = _apply_vars(line.get("speaker", "") or "", variables)
+        en = settings.is_en()
+        name = _apply_vars((line.get("speaker_en") if en else None) or tr(line.get("speaker", "") or ""), variables)
         name_surf = (speaker_font.render(name, FONT_ANTIALIAS, SPEAKER_COLOR)
                      if name else None)
-        text = _apply_vars(line.get("text", ""), variables)
+        text = _apply_vars((line.get("text_en") if en else None) or line.get("text", ""), variables)
         wrapped = _wrap(_sanitize(text, text_font), text_font, text_w)
         total = sum(len(l) for l in wrapped)
 
