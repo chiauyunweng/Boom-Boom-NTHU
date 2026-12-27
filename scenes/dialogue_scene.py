@@ -234,6 +234,31 @@ def _wrap(text, font, max_w):
     return lines
 
 
+_fit_fonts = {}
+
+
+def render_fit(text, size, color, max_w, max_lines=2, max_h=None, min_size=18, align="center"):
+    """把文字塞進 max_w 寬（必要時再限制 max_h 高）：先換行（最多 max_lines 行），還放不下就逐步縮小字級。
+    回傳透明底的 Surface；中英文都適用（英文以單字換行）。"""
+    raw_size = pygame.font.Font.size                    # _wrap 已經翻譯過，量／畫時不要再翻一次
+    for s in range(size, min_size - 1, -2):
+        if s not in _fit_fonts:
+            _fit_fonts[s] = _make_font(s)
+        font = _fit_fonts[s]
+        lines = _wrap(text, font, max_w)
+        h = font.get_linesize() * len(lines)
+        if (len(lines) <= max_lines and all(raw_size(font, ln)[0] <= max_w for ln in lines)
+                and (max_h is None or h <= max_h)):
+            break
+    w = max(1, max(raw_size(font, ln)[0] for ln in lines))
+    surf = pygame.Surface((w, max(1, h)), pygame.SRCALPHA)
+    for i, ln in enumerate(lines):
+        t = pygame.font.Font.render(font, ln, FONT_ANTIALIAS, color)
+        x = {"left": 0, "right": w - t.get_width()}.get(align, (w - t.get_width()) // 2)
+        surf.blit(t, (x, i * font.get_linesize()))
+    return surf
+
+
 def _front_char_right_edge(assets):
     """矮為方所有表情中，非透明像素的最右端。
     與當前場景有沒有顯示矮為方無關，所以文字左緣永遠固定。"""

@@ -21,6 +21,7 @@ ICON_RECT = pygame.Rect(108, 24, 72, 72)          # 1920x1080 虛擬座標；音
 PANEL_RECT = pygame.Rect(24, 108, 1400, 430)
 
 NODE_W, NODE_H, NODE_GAP = 170, 72, 40
+NODE_PAD = 12                                       # 節點文字左右至少留多少
 ENDING_W = 200
 GRAPH_Y = 175                                       # 分支圖中線（相對面板）
 ENDING_DY = 52                                      # 化學館兩個結局距中線的距離
@@ -103,8 +104,8 @@ def _node_rects():
 
 def _button_rects():
     y = PANEL_RECT.bottom - 70
-    ok = pygame.Rect(PANEL_RECT.right - 300, y, 120, 52)
-    cancel = pygame.Rect(PANEL_RECT.right - 160, y, 120, 52)
+    ok = pygame.Rect(PANEL_RECT.right - 360, y, 150, 52)
+    cancel = pygame.Rect(PANEL_RECT.right - 190, y, 150, 52)
     return ok, cancel
 
 
@@ -213,7 +214,9 @@ def _draw_node(surf, node_id, rect, font):
     box = pygame.Surface(rect.size, pygame.SRCALPHA)
     pygame.draw.rect(box, fill, box.get_rect(), border_radius=14)
     pygame.draw.rect(box, border, box.get_rect(), 4 if node_id == _current else 3, border_radius=14)
-    text = font.render(_label(node_id), False, ACCENT if hover or selected else (TEXT if known else DIM))
+    from scenes.dialogue_scene import render_fit
+    text = render_fit(_label(node_id), 32, ACCENT if hover or selected else (TEXT if known else DIM),
+                      rect.width - 2 * NODE_PAD, max_lines=2, max_h=rect.height - 8)   # 英文較長：換兩行／縮字
     box.blit(text, text.get_rect(center=box.get_rect().center))
     surf.blit(box, rect)
     if node_id == _current:
@@ -222,6 +225,7 @@ def _draw_node(surf, node_id, rect, font):
 
 
 def _draw_panel(surf):
+    from scenes.dialogue_scene import render_fit
     font = _font(32)
     panel = pygame.Surface(PANEL_RECT.size, pygame.SRCALPHA)
     pygame.draw.rect(panel, PANEL_BG, panel.get_rect(), border_radius=16)
@@ -249,23 +253,25 @@ def _draw_panel(surf):
     for nid, r in rects.items():
         _draw_node(surf, nid, r, font)
 
-    footer_y = PANEL_RECT.bottom - 44
+    footer_y = PANEL_RECT.bottom - 50
     if _confirm:
         name = savegame.CHAPTER_NAMES[_confirm]
         if _on_title:
             msg = f"從「{name}」開始？" if _confirm in chapters else f"重看「{name}」？"
         else:
             msg = f"跳到「{name}」？目前的進度會遺失。"
-        text = font.render(msg, False, TEXT)
+        ok_left = _button_rects()[0].left
+        text = render_fit(msg, 32, TEXT, ok_left - PANEL_RECT.left - 60, max_lines=2, max_h=84, align="left")
         surf.blit(text, text.get_rect(midleft=(PANEL_RECT.left + 30, footer_y)))
         for key, rect, label in zip(("ok", "cancel"), _button_rects(), ("確定", "取消")):
             hover = _hover == key
             pygame.draw.rect(surf, HOVER_FILL if hover else DONE_FILL, rect, border_radius=12)
             pygame.draw.rect(surf, ACCENT if hover else BORDER, rect, 3, border_radius=12)
-            t = font.render(label, False, ACCENT if hover else TEXT)
+            t = render_fit(label, 32, ACCENT if hover else TEXT, rect.width - 16, max_lines=1)
             surf.blit(t, t.get_rect(center=rect.center))
     else:
-        hint = font.render("點選已過完的章節或結局可以跳過去；？？？是還沒過完的部分", False, DIM)
+        hint = render_fit("點選已過完的章節或結局可以跳過去；？？？是還沒過完的部分", 32, DIM,
+                          PANEL_RECT.width - 60, max_lines=2, max_h=84, align="left")
         surf.blit(hint, hint.get_rect(midleft=(PANEL_RECT.left + 30, footer_y)))
 
 

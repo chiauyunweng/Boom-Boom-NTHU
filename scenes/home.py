@@ -10,7 +10,7 @@ from scenes import progress, sfx, volume
 
 # ---------------- 可調整設定 ----------------
 ICON_RECT = pygame.Rect(192, 24, 72, 72)          # 1920x1080 虛擬座標；左邊是音量鈕、劇情進度
-POPUP_RECT = pygame.Rect(24, 108, 760, 200)
+POPUP_RECT = pygame.Rect(24, 108, 760, 250)     # 高一點：英文說明可能要兩行
 
 BG = (0, 0, 0, 170)
 PANEL_BG = (10, 10, 25, 230)
@@ -46,8 +46,8 @@ def _font(size):
 
 def _button_rects():
     y = POPUP_RECT.bottom - 76
-    ok = pygame.Rect(POPUP_RECT.right - 300, y, 120, 52)
-    cancel = pygame.Rect(POPUP_RECT.right - 160, y, 120, 52)
+    ok = pygame.Rect(POPUP_RECT.right - 360, y, 150, 52)
+    cancel = pygame.Rect(POPUP_RECT.right - 190, y, 150, 52)
     return ok, cancel
 
 
@@ -130,13 +130,14 @@ def _draw_popup(surf):
         msg, color = "存檔不受影響。", SUB
     else:
         msg, color = "存檔會保留，下次從這一章的開頭繼續。", SUB
-    text = _font(32).render(msg, False, color)
+    from scenes.dialogue_scene import render_fit
+    text = render_fit(msg, 32, color, POPUP_RECT.width - 60, max_lines=2, max_h=72, align="left")
     surf.blit(text, (POPUP_RECT.left + 30, POPUP_RECT.top + 84))
     for key, rect, label in zip(("ok", "cancel"), _button_rects(), ("確定", "取消")):
         hover = _hover == key
         pygame.draw.rect(surf, HOVER_FILL if hover else BTN_FILL, rect, border_radius=12)
         pygame.draw.rect(surf, ACCENT if hover else BORDER, rect, 3, border_radius=12)
-        t = _font(32).render(label, False, ACCENT if hover else TEXT)
+        t = render_fit(label, 32, ACCENT if hover else TEXT, rect.width - 16, max_lines=1)
         surf.blit(t, t.get_rect(center=rect.center))
 
 

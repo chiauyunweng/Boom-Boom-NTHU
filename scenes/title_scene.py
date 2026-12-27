@@ -15,7 +15,7 @@ import pygame
 import achievements
 from scenes import music, savegame, settings, settings_menu, sfx
 from scenes.dialogue_scene import (
-    ASSET_DIR, FONT_ANTIALIAS, SCREEN_H, SCREEN_W, _make_font, _present, _wrap,
+    ASSET_DIR, FONT_ANTIALIAS, SCREEN_H, SCREEN_W, _make_font, _present, _wrap, render_fit,
     get_virtual_screen, handle_window_event, init_display, screen_to_virtual,
 )
 
@@ -121,7 +121,8 @@ def _draw_buttons(canvas, font, labels, rects, selected, t):
         pygame.draw.rect(box, BTN_BORDER_HOVER if hover else BTN_BORDER, box.get_rect(),
                          width=4, border_radius=16)
         canvas.blit(box, rect)
-        surf = font.render(label, FONT_ANTIALIAS, BTN_BORDER_HOVER if hover else TEXT_COLOR)
+        surf = render_fit(label, BUTTON_SIZE, BTN_BORDER_HOVER if hover else TEXT_COLOR,
+                          rect.width - 40, max_lines=1)
         canvas.blit(surf, surf.get_rect(center=rect.center))
         if hover:                                   # 選中的按鈕左邊有個會跳動的箭頭
             arrow = font.render("▶", FONT_ANTIALIAS, BTN_BORDER_HOVER)
@@ -305,13 +306,12 @@ def _show_achievements_modal(draw_scene):
             tx = badge.right + 28
             disp_title = ach["title"]                   # 名稱一律顯示
             t_col = TITLE_COLOR if unlocked else (150, 155, 170)
-            t_surf = title_font.render(disp_title, FONT_ANTIALIAS, t_col)
-            card_surf.blit(t_surf, (tx, 22))
-
             tag_text = "已解鎖" if unlocked else "未解鎖"
             tag_bg = (80, 145, 70) if unlocked else (75, 78, 92)
             tag_surf = body_font.render(tag_text, FONT_ANTIALIAS, TEXT_COLOR if unlocked else (185, 190, 200))
             tag_rect = tag_surf.get_rect(topright=(card_rect.width - 28, 24))
+            t_surf = render_fit(disp_title, 48, t_col, tag_rect.left - 40 - tx, max_lines=1)   # 不壓到右邊標籤
+            card_surf.blit(t_surf, (tx, 22 + (48 - t_surf.get_height()) // 2))
             pygame.draw.rect(card_surf, tag_bg, tag_rect.inflate(24, 10), border_radius=10)
             card_surf.blit(tag_surf, tag_rect)
 
@@ -323,11 +323,9 @@ def _show_achievements_modal(draw_scene):
                 desc_text = "？？？"
                 desc_col = (145, 150, 165)
 
-            dy = 82
-            for ln in _wrap(desc_text, body_font, card_rect.width - tx - 28)[:2]:
-                if ln:
-                    card_surf.blit(body_font.render(ln, FONT_ANTIALIAS, desc_col), (tx, dy))
-                dy += body_font.get_linesize() + 4
+            desc = render_fit(desc_text, 32, desc_col, card_rect.width - tx - 28, max_lines=2,
+                              max_h=card_h - 82 - 8, align="left")      # 英文較長：兩行放不下就縮字
+            card_surf.blit(desc, (tx, 82))
 
             canvas.blit(card_surf, card_rect)
         canvas.set_clip(prev_clip)

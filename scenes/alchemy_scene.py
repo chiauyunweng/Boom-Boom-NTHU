@@ -593,19 +593,26 @@ def _draw_board(target, highlight_exit):
 def _draw_fish_button(target, font, hover):
     _panel(target, FISH_RECT, (70, 50, 20, 240) if hover else (10, 10, 25, 210),
            ACCENT if hover else SLOT_BORDER, 4, 18)
-    y = FISH_RECT.centery - font.get_linesize()
-    for k, text in enumerate(FISH_LABEL):
-        label = font.render(text, FONT_ANTIALIAS, ACCENT if hover or k else TEXT_COLOR)
-        target.blit(label, label.get_rect(midtop=(FISH_RECT.centerx, y + k * (font.get_linesize() + 8))))
+    _draw_button_lines(target, FISH_RECT, FISH_LABEL,
+                       [ACCENT if hover or k else TEXT_COLOR for k in range(len(FISH_LABEL))])
+
+
+def _draw_button_lines(target, rect, lines, colors, size=32, pad=18):
+    """按鈕裡上下兩行字；英文較長時每行各自縮字，左右至少留 pad。"""
+    from scenes.dialogue_scene import render_fit
+    surfs = [render_fit(text, size, c, rect.width - 2 * pad, max_lines=1) for text, c in zip(lines, colors)]
+    gap = 8
+    y = rect.centery - (sum(s.get_height() for s in surfs) + gap * (len(surfs) - 1)) // 2
+    for s in surfs:
+        target.blit(s, s.get_rect(midtop=(rect.centerx, y)))
+        y += s.get_height() + gap
 
 
 def _draw_reset_button(target, font, hover, rect=RESET_RECT, lines=RESET_LABEL, active=False):
     _panel(target, rect, (70, 50, 20, 240) if hover or active else (10, 10, 25, 210),
            ACCENT if hover or active else SLOT_BORDER, 4, 18)
-    y = rect.centery - font.get_linesize()
-    for k, text in enumerate(lines):
-        label = font.render(text, FONT_ANTIALIAS, ACCENT if hover or active or not k else HINT_COLOR)
-        target.blit(label, label.get_rect(midtop=(rect.centerx, y + k * (font.get_linesize() + 8))))
+    _draw_button_lines(target, rect, lines,
+                       [ACCENT if hover or active or not k else HINT_COLOR for k in range(len(lines))])
 
 
 def _draw_map_button(target, font, hover):

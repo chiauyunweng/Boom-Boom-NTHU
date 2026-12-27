@@ -384,7 +384,8 @@ class Selfie:
 
         # 右邊：說明、水平儀、拍照
         _box(canvas, SAY_RECT)
-        ss = f[48].render(self.say, False, INK)
+        from scenes.dialogue_scene import render_fit           # 英文較長：換兩行／縮字，不超出框
+        ss = render_fit(self.say, 48, INK, SAY_RECT.w - 40, max_lines=2, max_h=SAY_RECT.h - 12)
         canvas.blit(ss, ss.get_rect(center=SAY_RECT.center))
         _box(canvas, LEVEL_RECT)
         mid = LEVEL_RECT.centerx
@@ -400,7 +401,7 @@ class Selfie:
         pygame.draw.circle(canvas, INK, dot, 24)
         pygame.draw.circle(canvas, PINK if abs(roll) <= LEVEL else PURPLE, dot, 20)
         _button(canvas, SNAP_RECT, "拍照", f[48], SNAP_RECT.collidepoint(mouse), go=True)
-        hint = f[32].render(CONTROLS, False, PAPER)
+        hint = render_fit(CONTROLS, 32, PAPER, 2 * (SCREEN_W - 30 - RIGHT_X), max_lines=2)
         canvas.blit(hint, hint.get_rect(midtop=(RIGHT_X, LEVEL_RECT.bottom + 120)))
 
         if self.state in ("intro", "card_won", "card_lost"):
